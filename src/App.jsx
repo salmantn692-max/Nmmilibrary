@@ -615,7 +615,7 @@ export function PublicCatalog() {
       : [...likedIds, book.id];
     if (!isCurrentlyLiked) {
       setLikeAnimId(book.id);
-      setTimeout(() => setLikeAnimId(null), 560);
+      setTimeout(() => setLikeAnimId(null), 600);
     }
     setLikedIds(newLikedIds);
     try { localStorage.setItem("nmmi_liked_books", JSON.stringify(newLikedIds)); } catch {}
@@ -811,11 +811,21 @@ export function PublicCatalog() {
         .pc-cat-btn { 
           white-space:nowrap; background:#fff; border:1px solid var(--line); color:var(--text); 
           padding:.38rem .85rem; border-radius:999px; font-size:.8rem; font-weight:600; cursor:pointer; 
-          transition:all .18s; font-family:'Anek Malayalam', inherit; display:inline-flex; align-items:center; gap:.35rem;
+          transition: background .18s, color .18s, border-color .18s, box-shadow .18s;
+          font-family:'Anek Malayalam', inherit; display:inline-flex; align-items:center; gap:.35rem;
+          opacity: 0;
+          animation: pcCatStagger 0.2s ease forwards;
         }
         .pc-cat-btn .count { font-size:.68rem; opacity:.7; font-weight:700; }
         .pc-cat-btn.active { background:var(--navy); color:#fff; border-color:var(--navy); }
         .pc-cat-btn.active .count { opacity:.9; }
+        @keyframes pcCatStagger {
+          from { opacity: 0; transform: translateY(-10px); }
+          to   { opacity: 1; transform: translateY(0); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .pc-cat-btn { animation: none !important; opacity: 1 !important; transform: none !important; }
+        }
         
         .pc-section { max-width:920px; margin:0 auto; padding:0 1.1rem 1rem; }
         .pc-section-head {
@@ -882,38 +892,10 @@ export function PublicCatalog() {
         .pc-like-btn {
           background:none; border:none; display:flex; align-items:center; gap:4px; cursor:pointer; 
           padding:4px 0; outline:none; -webkit-tap-highlight-color:transparent; position:relative;
-          transition: transform .12s ease;
         }
-        .pc-like-btn:active { transform: scale(0.92); }
-        .pc-like-btn svg { display:block; transform-origin: center; }
-        .pc-like-btn.anim svg {
-          animation: heartPop .55s cubic-bezier(0.34, 1.56, 0.64, 1);
-        }
-        .pc-like-btn.anim::after {
-          content: "";
-          position: absolute;
-          left: 2px; top: 50%;
-          width: 18px; height: 18px;
-          margin-top: -9px;
-          border-radius: 50%;
-          border: 2px solid rgba(225, 29, 72, 0.45);
-          pointer-events: none;
-          animation: heartRing .55s ease-out forwards;
-        }
+        .pc-like-btn.anim svg { animation:heartPop .5s ease; }
         @keyframes heartPop {
-          0%   { transform: scale(1); }
-          20%  { transform: scale(0.85); }
-          45%  { transform: scale(1.4); }
-          70%  { transform: scale(0.95); }
-          100% { transform: scale(1); }
-        }
-        @keyframes heartRing {
-          0%   { transform: scale(0.4); opacity: 0.9; }
-          100% { transform: scale(2.2); opacity: 0; }
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .pc-like-btn.anim svg,
-          .pc-like-btn.anim::after { animation: none !important; }
+          0% { transform:scale(1); } 25% { transform:scale(1.35); } 50% { transform:scale(0.95); } 100% { transform:scale(1); }
         }
         
         .pc-empty { text-align:center; padding:3rem 1.2rem; color:var(--text-soft); font-size:1rem; grid-column:1/-1; }
@@ -1030,12 +1012,21 @@ export function PublicCatalog() {
       </div>
 
       {viewMode === "browse" && (
-        <div className="pc-cat-scroll">
-          <button className={`pc-cat-btn ${selectedCategory === "ALL" ? "active" : ""}`} onClick={() => setSelectedCategory("ALL")}>
+        <div className="pc-cat-scroll" key={`cat-row-${categoriesList.length}`}>
+          <button
+            className={`pc-cat-btn ${selectedCategory === "ALL" ? "active" : ""}`}
+            style={{ animationDelay: "0s" }}
+            onClick={() => setSelectedCategory("ALL")}
+          >
             All <span className="count">{categoryCounts.ALL || 0}</span>
           </button>
-          {categoriesList.map((c) => (
-            <button key={c} className={`pc-cat-btn ${selectedCategory === c ? "active" : ""}`} onClick={() => setSelectedCategory(c)}>
+          {categoriesList.map((c, i) => (
+            <button
+              key={c}
+              className={`pc-cat-btn ${selectedCategory === c ? "active" : ""}`}
+              style={{ animationDelay: `${Math.min((i + 1) * 0.05, 1.25)}s` }}
+              onClick={() => setSelectedCategory(c)}
+            >
               {c} <span className="count">{categoryCounts[c] || 0}</span>
             </button>
           ))}
@@ -1234,10 +1225,7 @@ export function PublicCatalog() {
               </div>
 
               <div className="pc-modal-actions">
-                <button
-                  className={`pc-action-btn pc-like-btn ${likeAnimId === liveSelectedBook.id ? "anim" : ""}`}
-                  onClick={(e) => handleLike(e, liveSelectedBook)}
-                >
+                <button className="pc-action-btn" onClick={(e) => handleLike(e, liveSelectedBook)}>
                   <Heart
                     size={16}
                     fill={likedIds.includes(liveSelectedBook.id) ? "#e11d48" : "none"}
