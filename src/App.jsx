@@ -615,7 +615,7 @@ export function PublicCatalog() {
       : [...likedIds, book.id];
     if (!isCurrentlyLiked) {
       setLikeAnimId(book.id);
-      setTimeout(() => setLikeAnimId(null), 600);
+      setTimeout(() => setLikeAnimId(null), 560);
     }
     setLikedIds(newLikedIds);
     try { localStorage.setItem("nmmi_liked_books", JSON.stringify(newLikedIds)); } catch {}
@@ -882,10 +882,38 @@ export function PublicCatalog() {
         .pc-like-btn {
           background:none; border:none; display:flex; align-items:center; gap:4px; cursor:pointer; 
           padding:4px 0; outline:none; -webkit-tap-highlight-color:transparent; position:relative;
+          transition: transform .12s ease;
         }
-        .pc-like-btn.anim svg { animation:heartPop .5s ease; }
+        .pc-like-btn:active { transform: scale(0.92); }
+        .pc-like-btn svg { display:block; transform-origin: center; }
+        .pc-like-btn.anim svg {
+          animation: heartPop .55s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        .pc-like-btn.anim::after {
+          content: "";
+          position: absolute;
+          left: 2px; top: 50%;
+          width: 18px; height: 18px;
+          margin-top: -9px;
+          border-radius: 50%;
+          border: 2px solid rgba(225, 29, 72, 0.45);
+          pointer-events: none;
+          animation: heartRing .55s ease-out forwards;
+        }
         @keyframes heartPop {
-          0% { transform:scale(1); } 25% { transform:scale(1.35); } 50% { transform:scale(0.95); } 100% { transform:scale(1); }
+          0%   { transform: scale(1); }
+          20%  { transform: scale(0.85); }
+          45%  { transform: scale(1.4); }
+          70%  { transform: scale(0.95); }
+          100% { transform: scale(1); }
+        }
+        @keyframes heartRing {
+          0%   { transform: scale(0.4); opacity: 0.9; }
+          100% { transform: scale(2.2); opacity: 0; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .pc-like-btn.anim svg,
+          .pc-like-btn.anim::after { animation: none !important; }
         }
         
         .pc-empty { text-align:center; padding:3rem 1.2rem; color:var(--text-soft); font-size:1rem; grid-column:1/-1; }
@@ -1206,7 +1234,10 @@ export function PublicCatalog() {
               </div>
 
               <div className="pc-modal-actions">
-                <button className="pc-action-btn" onClick={(e) => handleLike(e, liveSelectedBook)}>
+                <button
+                  className={`pc-action-btn pc-like-btn ${likeAnimId === liveSelectedBook.id ? "anim" : ""}`}
+                  onClick={(e) => handleLike(e, liveSelectedBook)}
+                >
                   <Heart
                     size={16}
                     fill={likedIds.includes(liveSelectedBook.id) ? "#e11d48" : "none"}
@@ -1282,7 +1313,6 @@ export default function App() {
   const [lastPromotion, setLastPromotion] = useState(null);
   const [printMode, setPrintMode] = useState("students");
   const [printClass, setPrintClass] = useState("ALL");
-  const [printCategory, setPrintCategory] = useState("ALL");
 
   const [bookQuery, setBookQuery] = useState("");
   const [selectedBook, setSelectedBook] = useState(null);
@@ -2865,42 +2895,9 @@ export default function App() {
                     {classes.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 )}
-                {printMode === "books" && (
-                  <select value={printCategory} onChange={(e) => setPrintCategory(e.target.value)} style={{ marginBottom: ".7rem" }}>
-                    <option value="ALL">All sections / categories ({books.length})</option>
-                    {categories.map((c) => {
-                      const count = books.filter((b) => (b.category || "") === c).length;
-                      return (
-                        <option key={c} value={c}>
-                          {c} ({count})
-                        </option>
-                      );
-                    })}
-                    {/* Sections present on books but not in settings list */}
-                    {Array.from(new Set(books.map((b) => (b.category || "").trim()).filter(Boolean)))
-                      .filter((c) => !categories.includes(c))
-                      .sort()
-                      .map((c) => {
-                        const count = books.filter((b) => (b.category || "") === c).length;
-                        return (
-                          <option key={c} value={c}>
-                            {c} ({count})
-                          </option>
-                        );
-                      })}
-                    {books.some((b) => !(b.category || "").trim()) && (
-                      <option value="__UNCATEGORIZED__">
-                        Uncategorized ({books.filter((b) => !(b.category || "").trim()).length})
-                      </option>
-                    )}
-                  </select>
-                )}
                 <p style={{ fontSize: ".78rem", color: "var(--text-soft)", marginBottom: ".8rem" }}>
                   Each QR code encodes the {printMode === "students" ? "student's roll number" : "book's code (prefixed with BOOK:)"} — scanning it in the app finds that {printMode === "students" ? "student" : "book"} automatically.
                   Tap Print, then choose "Save as PDF" to print or share.
-                  {printMode === "books" && printCategory !== "ALL" && (
-                    <> Showing only selected section.</>
-                  )}
                 </p>
                 <button className="btn full" onClick={() => { setTimeout(() => window.print(), 500); }}><Printer size={16} /> Print / Save as PDF</button>
               </div>
@@ -2914,20 +2911,7 @@ export default function App() {
                       </div>
                     ))
                   : [...books]
-                      .filter((b) => {
-                        if (printCategory === "ALL") return true;
-                        if (printCategory === "__UNCATEGORIZED__") {
-                          const cat = (b.category || "").trim();
-                          return !cat || !categories.includes(cat);
-                        }
-                        return (b.category || "") === printCategory;
-                      })
-                      .sort((a, b) => {
-                        const ca = (a.category || "").trim();
-                        const cb = (b.category || "").trim();
-                        if (ca !== cb) return ca.localeCompare(cb, undefined, { sensitivity: "base" });
-                        return (a.code || "").localeCompare(b.code || "", undefined, { numeric: true, sensitivity: "base" });
-                      })
+                      .sort((a, b) => (a.code || "").localeCompare(b.code || "", undefined, { numeric: true, sensitivity: "base" }))
                       .map((b) => (
                         <div className="id-card book-label-card" key={b.id}>
                           <div className="book-label-code">{b.code}</div>
