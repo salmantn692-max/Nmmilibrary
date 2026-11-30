@@ -457,7 +457,9 @@ export function PublicCatalog() {
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [viewMode, setViewMode] = useState("browse");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [categoriesOpen, setCategoriesOpen] = useState(true);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const [settingsCategories, setSettingsCategories] = useState([]);
+  const [categoryMeta, setCategoryMeta] = useState({});
   const [visibleCount, setVisibleCount] = useState(24);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [listening, setListening] = useState(false);
@@ -490,6 +492,25 @@ export function PublicCatalog() {
   }, []);
 
   useEffect(() => {
+    const unsub = onSnapshot(doc(db, "settings", "bookCategories"),
+      (snap) => {
+        if (!snap.exists()) {
+          setSettingsCategories([]);
+          setCategoryMeta({});
+          return;
+        }
+        const data = snap.data() || {};
+        const list = Array.isArray(data.list) ? data.list.map(String) : [];
+        const meta = data.meta && typeof data.meta === "object" ? data.meta : {};
+        setSettingsCategories(list);
+        setCategoryMeta(meta);
+      },
+      () => { setSettingsCategories([]); setCategoryMeta({}); }
+    );
+    return unsub;
+  }, []);
+
+  useEffect(() => {
     const SR = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
     setVoiceSupported(!!SR);
   }, []);
@@ -516,6 +537,10 @@ export function PublicCatalog() {
 
   const categoriesList = useMemo(() => {
     const cats = new Set();
+    settingsCategories.forEach((c) => {
+      const t = String(c || "").trim();
+      if (t && t !== UNCATEGORIZED) cats.add(t);
+    });
     books.forEach((b) => {
       const t = String(b.category || "").trim();
       if (t && t !== UNCATEGORIZED) cats.add(t);
@@ -523,7 +548,13 @@ export function PublicCatalog() {
     return Array.from(cats).sort((a, b) =>
       a.localeCompare(b, undefined, { sensitivity: "base", numeric: true })
     );
-  }, [books]);
+  }, [books, settingsCategories]);
+
+  const categoryDisplayName = (code) => {
+    const label = categoryMeta[code]?.label;
+    if (label && String(label).trim()) return `${code} · ${String(label).trim()}`;
+    return code;
+  };
 
   const categoryCounts = useMemo(() => {
     const map = { ALL: books.length };
@@ -720,8 +751,8 @@ export function PublicCatalog() {
         @import url('https://fonts.googleapis.com/css2?family=Anek+Malayalam:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&family=Inter:wght@400;500;600;700&family=Noto+Sans+Malayalam:wght@400;500;600;700&family=Noto+Serif+Malayalam:wght@700;800&display=swap');
         
         .pc-app { 
-          --navy:#1d0b5e; --maroon:#8B2E3C; --sky:#6B4CC4; --text:#231e33; --text-soft:#6B6578; 
-          --line:#E4DFF0; --row-bg:#F3F0FA; --bg:#F7F5FC; --indigo:#1d0b5e;
+          --navy:#1B4D3E; --maroon:#8B2E3C; --sky:#C9A227; --text:#2B2420; --text-soft:#7A6F5D; 
+          --line:#E8DCC0; --row-bg:#FBF2D9; --bg:#FDF8ED; --indigo:#2C6E5C;
           font-family:'Anek Malayalam', 'Inter', -apple-system, sans-serif;
           min-height:100vh; background:var(--bg); color:var(--text);
           padding-bottom:4rem;
@@ -731,84 +762,14 @@ export function PublicCatalog() {
         }
         .pc-app button, .pc-app input { font-family: inherit; }
         .pc-app img { max-width: 100%; height: auto; }
-
-        .pc-sticky-top {
-          position: sticky; top: 0; z-index: 40;
-          background: linear-gradient(180deg, #fff 0%, #F7F5FC 100%);
-          border-bottom: 3px solid var(--sky);
-          box-shadow: 0 4px 16px rgba(29, 11, 94, 0.1);
-        }
+        
         .pc-header { 
-          padding:1.15rem 1.1rem 0.75rem; text-align:center;
-          background: transparent; position: relative;
+          padding:1.25rem 1.1rem 1rem; text-align:center; border-bottom:3px solid var(--sky); 
+          background:linear-gradient(180deg,#fff 0%,#FDF8ED 100%); position:sticky; top:0; z-index:20; 
+          box-shadow:0 2px 12px rgba(27,77,62,0.08);
         }
-        .pc-menu-btn {
-          position: absolute; left: 0.85rem; top: 1.1rem;
-          width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line);
-          background: #fff; display: flex; align-items: center; justify-content: center;
-          cursor: pointer; color: var(--navy); box-shadow: 0 2px 6px rgba(29,11,94,0.08); z-index: 2;
-        }
-        .pc-header h1 { font-family:'Anek Malayalam', 'Noto Serif Malayalam', 'Playfair Display', serif; font-weight:800; font-size:1.55rem; color:var(--navy); margin:0; line-height:1.25; letter-spacing:-0.02em; }
-        @media (min-width: 480px) { .pc-header h1 { font-size: 1.75rem; } }
-        .pc-sub { font-size:.82rem; color:#5A4A8A; margin-top:.2rem; font-weight:600; }
-
-        .pc-drawer-backdrop {
-          position: fixed; inset: 0; background: rgba(29,11,94,0.35); z-index: 80;
-        }
-        .pc-drawer {
-          position: fixed; top: 0; left: 0; bottom: 0; width: min(320px, 92vw);
-          background: #fff; z-index: 90; box-shadow: 8px 0 28px rgba(29,11,94,0.18);
-          display: flex; flex-direction: column;
-          animation: pcSlideIn .25s cubic-bezier(.16,1,.3,1);
-        }
-        @keyframes pcSlideIn { from { transform: translateX(-102%); } to { transform: translateX(0); } }
-        .pc-drawer-head {
-          display: flex; align-items: center; justify-content: space-between;
-          padding: 1rem; border-bottom: 1px solid var(--line); flex-shrink: 0;
-        }
-        .pc-drawer-head .title {
-          font-family: 'Anek Malayalam', 'Playfair Display', serif;
-          font-weight: 800; font-size: 1.05rem; color: var(--navy);
-        }
-        .pc-drawer-close {
-          width: 36px; height: 36px; border-radius: 50%; border: none;
-          background: var(--row-bg); display: flex; align-items: center; justify-content: center;
-          cursor: pointer; color: var(--text);
-        }
-        .pc-drawer-nav { flex: 1; overflow-y: auto; padding: 0.45rem 0 2rem; -webkit-overflow-scrolling: touch; }
-        .pc-nav-item {
-          display: flex; align-items: center; gap: 0.7rem; width: 100%;
-          padding: 0.85rem 1.15rem; border: none; background: transparent;
-          font-size: 0.95rem; font-weight: 600; color: #231e33;
-          cursor: pointer; text-align: left; font-family: inherit;
-        }
-        .pc-nav-item:hover { background: var(--row-bg); }
-        .pc-nav-item.active { background: #EDE7FC; color: var(--navy); }
-        .pc-nav-item svg { flex-shrink: 0; color: var(--navy); }
-        .pc-nav-item .chev {
-          margin-left: auto; color: var(--text-soft);
-          transition: transform .28s ease; display: flex; align-items: center;
-        }
-        .pc-nav-item .chev.open { transform: rotate(180deg); }
-        .pc-nav-sub {
-          display: none; border-left: 2px solid var(--line);
-          margin-left: 1.55rem; padding-bottom: 0.35rem;
-        }
-        .pc-nav-sub.open { display: block; }
-        .pc-nav-sub-item {
-          display: flex; align-items: center; justify-content: space-between;
-          width: 100%; padding: 0.55rem 0.85rem 0.55rem 0.75rem;
-          border: none; background: transparent; cursor: pointer;
-          font-size: 0.86rem; font-weight: 600; color: #231e33;
-          text-align: left; font-family: inherit; gap: 0.5rem;
-        }
-        .pc-nav-sub-item:hover { background: var(--row-bg); }
-        .pc-nav-sub-item.active { color: var(--navy); background: #EDE7FC; }
-        .pc-nav-sub-item .count {
-          font-size: 0.72rem; font-weight: 700; color: var(--text-soft);
-          background: var(--row-bg); padding: 0.12rem 0.45rem; border-radius: 999px; flex-shrink: 0;
-        }
-        .pc-nav-sub-item.active .count { background: #fff; color: var(--navy); }
+        .pc-header h1 { font-family:'Anek Malayalam', 'Noto Serif Malayalam', 'Playfair Display', serif; font-weight:800; font-size:1.35rem; color:var(--navy); margin:0; line-height:1.3; }
+        .pc-sub { font-size:.82rem; color:var(--maroon); margin-top:.15rem; font-weight:500; }
         
         .pc-stats { display:flex; justify-content:center; gap:.7rem; margin-top:.7rem; flex-wrap:wrap; }
         .pc-stat {
@@ -945,7 +906,7 @@ export function PublicCatalog() {
         .pc-cover-fallback span { font-size:.65rem; font-weight:600; opacity:.85; margin-top:.35rem; max-width:80%; text-align:center; line-height:1.2; }
         
         .pc-card-info { padding:.75rem; display:flex; flex-direction:column; flex:1; }
-        .pc-title { font-family: 'Anek Malayalam', sans-serif; font-weight:700; font-size:.95rem; color:#231e33; line-height:1.35; margin-bottom:.15rem; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+        .pc-title { font-family: 'Anek Malayalam', sans-serif; font-weight:700; font-size:.95rem; color:var(--text); line-height:1.35; margin-bottom:.15rem; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
         .pc-author { font-size:.78rem; color:var(--text-soft); margin-bottom:.45rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
         
         .pc-badge { font-size:.68rem; font-weight:700; padding:.18rem .4rem; border-radius:4px; display:inline-block; }
@@ -1001,9 +962,103 @@ export function PublicCatalog() {
         .pc-action-btn.on { border-color:var(--sky); background:#FBF2D9; color:var(--navy); }
         .pc-modal-desc { font-family:'Anek Malayalam', sans-serif; font-size:.98rem; line-height:1.6; color:var(--text); margin-top:.9rem; padding-top:.9rem; border-top:1px solid var(--line); white-space:pre-wrap; }
         .pc-result-count { font-size:.8rem; color:var(--text-soft); padding:0 1.1rem .4rem; max-width:920px; margin:0 auto; font-weight:600; }
+
+        .pc-header { position: relative; }
+        .pc-menu-btn {
+          position: absolute; left: 0.85rem; top: 1.1rem;
+          width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line);
+          background: #fff; display: flex; align-items: center; justify-content: center;
+          cursor: pointer; color: var(--navy); box-shadow: 0 2px 6px rgba(0,0,0,0.05); z-index: 2;
+        }
+        .pc-drawer-backdrop {
+          position: fixed; inset: 0; background: rgba(0,0,0,0.42); z-index: 80;
+          animation: pcFadeIn .2s ease;
+        }
+        @keyframes pcFadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .pc-drawer {
+          position: fixed; top: 0; left: 0; bottom: 0; width: min(320px, 92vw);
+          background: #fff; z-index: 90; box-shadow: 8px 0 28px rgba(0,0,0,0.14);
+          display: flex; flex-direction: column;
+          animation: pcSlideIn .25s cubic-bezier(.16,1,.3,1);
+        }
+        @keyframes pcSlideIn { from { transform: translateX(-102%); } to { transform: translateX(0); } }
+        .pc-drawer-head {
+          display: flex; align-items: center; justify-content: space-between;
+          padding: 1rem 1rem 0.9rem; border-bottom: 1px solid var(--line); flex-shrink: 0;
+        }
+        .pc-drawer-head .title {
+          font-family: 'Anek Malayalam', 'Playfair Display', serif;
+          font-weight: 800; font-size: 1.05rem; color: var(--navy);
+        }
+        .pc-drawer-close {
+          width: 36px; height: 36px; border-radius: 50%; border: none;
+          background: var(--row-bg); display: flex; align-items: center; justify-content: center;
+          cursor: pointer; color: var(--text);
+        }
+        .pc-drawer-nav {
+          flex: 1; overflow-y: auto; padding: 0.45rem 0 2rem;
+          -webkit-overflow-scrolling: touch;
+        }
+        .pc-nav-item {
+          display: flex; align-items: center; gap: 0.7rem; width: 100%;
+          padding: 0.85rem 1.15rem; border: none; background: transparent;
+          font-size: 0.95rem; font-weight: 600; color: var(--text);
+          cursor: pointer; text-align: left; font-family: inherit;
+        }
+        .pc-nav-item:hover { background: #F7F3E8; }
+        .pc-nav-item.active { background: #EAF3EC; color: var(--navy); }
+        .pc-nav-item svg { flex-shrink: 0; color: var(--navy); }
+        .pc-nav-item .chev {
+          margin-left: auto; color: var(--text-soft);
+          transition: transform .28s cubic-bezier(.16,1,.3,1);
+          display: flex; align-items: center;
+        }
+        .pc-nav-item .chev.open { transform: rotate(180deg); }
+        .pc-nav-sub {
+          display: none;
+          border-left: 2px solid var(--line);
+          margin-left: 1.55rem;
+          padding-bottom: 0.35rem;
+        }
+        .pc-nav-sub.open { display: block; }
+        @keyframes pcNavCatIn {
+          from { opacity: 0; transform: translateY(-10px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .pc-nav-sub.open .pc-nav-sub-item {
+          animation: pcNavCatIn 0.2s ease both;
+        }
+        .pc-nav-sub-item {
+          display: flex; align-items: center; justify-content: space-between;
+          width: 100%; padding: 0.55rem 0.85rem 0.55rem 0.75rem;
+          border: none; background: transparent; cursor: pointer;
+          font-size: 0.86rem; font-weight: 600; color: var(--text);
+          text-align: left; font-family: inherit; gap: 0.5rem;
+        }
+        .pc-nav-sub-item:hover { background: #F7F3E8; }
+        .pc-nav-sub-item.active { color: var(--navy); background: #EAF3EC; }
+        .pc-nav-sub-item .cat-text {
+          min-width: 0; flex: 1; overflow: hidden;
+        }
+        .pc-nav-sub-item .cat-code {
+          font-weight: 800; color: var(--navy);
+        }
+        .pc-nav-sub-item .cat-label {
+          display: block; font-size: 0.75rem; font-weight: 600;
+          color: var(--text-soft); margin-top: 0.12rem;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .pc-nav-sub-item .count {
+          font-size: 0.72rem; font-weight: 700; color: var(--text-soft);
+          background: var(--row-bg); padding: 0.12rem 0.45rem; border-radius: 999px;
+          flex-shrink: 0;
+        }
+        .pc-nav-sub-item.active .count { background: #fff; color: var(--navy); }
+        @media (prefers-reduced-motion: reduce) {
+          .pc-nav-sub.open .pc-nav-sub-item { animation: none !important; }
+        }
       `}</style>
 
-      <div className="pc-sticky-top">
       <div className="pc-header">
         <button type="button" className="pc-menu-btn" onClick={() => setMenuOpen(true)} aria-label="Open menu">
           <Menu size={20} />
@@ -1017,7 +1072,95 @@ export function PublicCatalog() {
             <span className="pc-stat"><b>{stats.categories}</b> categories</span>
           </div>
         )}
+        <div className="pc-tabs">
+          <button className={`pc-tab ${viewMode === "browse" ? "active" : ""}`} onClick={() => setViewMode("browse")}>
+            <LayoutGrid size={14} /> Browse
+          </button>
+          <button className={`pc-tab ${viewMode === "wishlist" ? "active" : ""}`} onClick={() => setViewMode("wishlist")}>
+            <Bookmark size={14} /> My Favourites
+            {wishlistIds.length > 0 && <span className="badge">{wishlistIds.length}</span>}
+          </button>
+        </div>
       </div>
+
+      {menuOpen && (
+        <>
+          <div className="pc-drawer-backdrop" onClick={() => setMenuOpen(false)} />
+          <aside className="pc-drawer" role="dialog" aria-label="Catalog menu">
+            <div className="pc-drawer-head">
+              <div className="title">Menu</div>
+              <button type="button" className="pc-drawer-close" onClick={() => setMenuOpen(false)} aria-label="Close menu">
+                <X size={18} />
+              </button>
+            </div>
+            <nav className="pc-drawer-nav">
+              <button
+                type="button"
+                className={`pc-nav-item ${viewMode === "browse" && selectedCategory === "ALL" ? "active" : ""}`}
+                onClick={() => { setViewMode("browse"); setSelectedCategory("ALL"); setMenuOpen(false); }}
+              >
+                <Home size={18} /> Home
+              </button>
+              <button
+                type="button"
+                className={`pc-nav-item ${viewMode === "wishlist" ? "active" : ""}`}
+                onClick={() => { setViewMode("wishlist"); setMenuOpen(false); }}
+              >
+                <Bookmark size={18} /> My Favourites
+                {wishlistIds.length > 0 && (
+                  <span style={{ marginLeft: "auto", fontSize: "0.72rem", fontWeight: 700, background: "var(--row-bg)", padding: "0.12rem 0.45rem", borderRadius: 999 }}>
+                    {wishlistIds.length}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                className="pc-nav-item"
+                onClick={() => setCategoriesOpen((v) => !v)}
+                aria-expanded={categoriesOpen}
+              >
+                <LayoutGrid size={18} /> Categories
+                <span className={`chev ${categoriesOpen ? "open" : ""}`}>
+                  <ChevronDown size={18} />
+                </span>
+              </button>
+              <div className={`pc-nav-sub ${categoriesOpen ? "open" : ""}`}>
+                <button
+                  type="button"
+                  className={`pc-nav-sub-item ${viewMode === "browse" && selectedCategory === "ALL" ? "active" : ""}`}
+                  style={{ animationDelay: "0s" }}
+                  onClick={() => { setViewMode("browse"); setSelectedCategory("ALL"); setMenuOpen(false); }}
+                >
+                  <span className="cat-text"><span className="cat-code">All Books</span></span>
+                  <span className="count">{categoryCounts.ALL || 0}</span>
+                </button>
+                {categoriesList.map((c, i) => {
+                  const label = (categoryMeta[c] && categoryMeta[c].label) ? String(categoryMeta[c].label).trim() : "";
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      className={`pc-nav-sub-item ${selectedCategory === c ? "active" : ""}`}
+                      style={{ animationDelay: `${Math.min((i + 1) * 0.04, 1.2)}s` }}
+                      onClick={() => { setViewMode("browse"); setSelectedCategory(c); setMenuOpen(false); }}
+                    >
+                      <span className="cat-text">
+                        <span className="cat-code">{c}</span>
+                        {label ? <span className="cat-label">{label}</span> : null}
+                      </span>
+                      <span className="count">{categoryCounts[c] || 0}</span>
+                    </button>
+                  );
+                })}
+                {categoriesList.length === 0 && (
+                  <div style={{ padding: "0.5rem 1rem", fontSize: "0.82rem", color: "var(--text-soft)" }}>No categories yet</div>
+                )}
+              </div>
+            </nav>
+          </aside>
+        </>
+      )}
       
       <div className="pc-search-wrap">
         <Search size={18} className="pc-search-icon" />
@@ -1068,74 +1211,6 @@ export function PublicCatalog() {
           )}
         </div>
       </div>
-      </div>{/* end pc-sticky-top */}
-
-      {menuOpen && (
-        <>
-          <div className="pc-drawer-backdrop" onClick={() => setMenuOpen(false)} />
-          <aside className="pc-drawer" role="dialog" aria-label="Catalog menu">
-            <div className="pc-drawer-head">
-              <div className="title">Menu</div>
-              <button type="button" className="pc-drawer-close" onClick={() => setMenuOpen(false)} aria-label="Close">
-                <X size={18} />
-              </button>
-            </div>
-            <nav className="pc-drawer-nav">
-              <button
-                type="button"
-                className={`pc-nav-item ${viewMode === "browse" && selectedCategory === "ALL" ? "active" : ""}`}
-                onClick={() => { setViewMode("browse"); setSelectedCategory("ALL"); setMenuOpen(false); }}
-              >
-                <Home size={18} /> Home
-              </button>
-              <button
-                type="button"
-                className={`pc-nav-item ${viewMode === "wishlist" ? "active" : ""}`}
-                onClick={() => { setViewMode("wishlist"); setMenuOpen(false); }}
-              >
-                <Bookmark size={18} /> My Favourites
-                {wishlistIds.length > 0 && (
-                  <span style={{ marginLeft: "auto", fontSize: "0.72rem", fontWeight: 700, background: "var(--row-bg)", padding: "0.12rem 0.45rem", borderRadius: 999 }}>
-                    {wishlistIds.length}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                className="pc-nav-item"
-                onClick={() => setCategoriesOpen((v) => !v)}
-                aria-expanded={categoriesOpen}
-              >
-                <LayoutGrid size={18} /> Categories
-                <span className={`chev ${categoriesOpen ? "open" : ""}`}>
-                  <ChevronDown size={18} />
-                </span>
-              </button>
-              <div className={`pc-nav-sub ${categoriesOpen ? "open" : ""}`}>
-                <button
-                  type="button"
-                  className={`pc-nav-sub-item ${viewMode === "browse" && selectedCategory === "ALL" ? "active" : ""}`}
-                  onClick={() => { setViewMode("browse"); setSelectedCategory("ALL"); setMenuOpen(false); }}
-                >
-                  <span>All Books</span>
-                  <span className="count">{categoryCounts.ALL || 0}</span>
-                </button>
-                {categoriesList.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    className={`pc-nav-sub-item ${selectedCategory === c ? "active" : ""}`}
-                    onClick={() => { setViewMode("browse"); setSelectedCategory(c); setMenuOpen(false); }}
-                  >
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", paddingRight: 8 }}>{c}</span>
-                    <span className="count">{categoryCounts[c] || 0}</span>
-                  </button>
-                ))}
-              </div>
-            </nav>
-          </aside>
-        </>
-      )}
 
       {viewMode === "browse" && (
         <div className="pc-cat-scroll">
@@ -1144,7 +1219,7 @@ export function PublicCatalog() {
           </button>
           {categoriesList.map((c) => (
             <button key={c} className={`pc-cat-btn ${selectedCategory === c ? "active" : ""}`} onClick={() => setSelectedCategory(c)}>
-              {c} <span className="count">{categoryCounts[c] || 0}</span>
+              {categoryDisplayName(c)} <span className="count">{categoryCounts[c] || 0}</span>
             </button>
           ))}
         </div>
@@ -1396,7 +1471,10 @@ export default function App() {
   const [editingClassOld, setEditingClassOld] = useState(null);
   const [editClassName, setEditClassName] = useState("");
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
+  const [categoryMeta, setCategoryMeta] = useState({});
   const [newCategoryName, setNewCategoryName] = useState("");
+  const [editCategoryLabel, setEditCategoryLabel] = useState("");
+  const [editCategoryKeywords, setEditCategoryKeywords] = useState("");
   const [editingCategoryOld, setEditingCategoryOld] = useState(null);
   const [editCategoryName, setEditCategoryName] = useState("");
 
@@ -1555,9 +1633,12 @@ export default function App() {
       else { setClasses(DEFAULT_CLASSES); try { await setDoc(doc(db, "settings", "classes"), { list: DEFAULT_CLASSES }); } catch {} }
     }));
     unsubs.push(onSnapshot(doc(db, "settings", "bookCategories"), async (snap) => {
-      const list = snap.exists() ? snap.data().list : null;
+      const data = snap.exists() ? snap.data() : null;
+      const list = data ? data.list : null;
+      const meta = data && data.meta && typeof data.meta === "object" ? data.meta : {};
+      setCategoryMeta(meta);
       if (Array.isArray(list) && list.length > 0) setCategories(list);
-      else { setCategories(DEFAULT_CATEGORIES); try { await setDoc(doc(db, "settings", "bookCategories"), { list: DEFAULT_CATEGORIES }); } catch {} }
+      else { setCategories(DEFAULT_CATEGORIES); try { await setDoc(doc(db, "settings", "bookCategories"), { list: DEFAULT_CATEGORIES, meta: {} }); } catch {} }
     }));
     unsubs.push(onSnapshot(doc(db, "settings", "app"), (snap) => {
       if (snap.exists()) { const merged = { ...SETTINGS_DEFAULTS, ...snap.data() }; setAppSettings(merged); setSettingsDraft(merged); }
@@ -1659,35 +1740,102 @@ export default function App() {
     if (!window.confirm(count > 0 ? `${count} student(s) are in "${name}". Remove the class anyway?` : `Remove class "${name}"?`)) return;
     try { await setDoc(doc(db, "settings", "classes"), { list: classes.filter((c) => c !== name) }); } catch {}
   }
+  async function saveCategoryDoc(list, meta) {
+    await setDoc(doc(db, "settings", "bookCategories"), { list, meta: meta || {} });
+  }
+
   async function addCategory(e) {
-    e.preventDefault(); const name = newCategoryName.trim(); if (!name) return;
-    if (categories.some((c) => c.toLowerCase() === name.toLowerCase())) { setNewCategoryName(""); return; }
-    try { await setDoc(doc(db, "settings", "bookCategories"), { list: [...categories, name] }); } catch {}
-    setNewCategoryName("");
+    e.preventDefault();
+    const name = newCategoryName.trim();
+    if (!name) return;
+    if (categories.some((c) => c.toLowerCase() === name.toLowerCase())) {
+      alert("Category already exists.");
+      setNewCategoryName("");
+      return;
+    }
+    try {
+      const nextList = [...categories, name];
+      const nextMeta = { ...categoryMeta, [name]: { label: "", keywords: "" } };
+      await saveCategoryDoc(nextList, nextMeta);
+      setCategories(nextList);
+      setCategoryMeta(nextMeta);
+      setNewCategoryName("");
+    } catch (err) {
+      console.error(err);
+      alert("Couldn't add category.");
+    }
   }
-  function startEditCategory(n) { setEditingCategoryOld(n); setEditCategoryName(n); }
+
+  function startEditCategory(n) {
+    setEditingCategoryOld(n);
+    setEditCategoryName(n);
+    const m = categoryMeta[n] || {};
+    setEditCategoryLabel(m.label || "");
+    setEditCategoryKeywords(m.keywords || "");
+  }
   function cancelEditCategory() { setEditingCategoryOld(null); }
+
   async function saveEditCategory(e) {
-    e.preventDefault(); const oldName = editingCategoryOld, newName = editCategoryName.trim();
-    if (!newName || newName === oldName) { setEditingCategoryOld(null); return; }
-    if (categories.some((c) => c !== oldName && c.toLowerCase() === newName.toLowerCase())) return;
+    e.preventDefault();
+    const oldName = editingCategoryOld;
+    const newName = editCategoryName.trim();
+    if (!newName) return;
+    if (newName !== oldName && categories.some((c) => c !== oldName && c.toLowerCase() === newName.toLowerCase())) {
+      alert("Category code already exists.");
+      return;
+    }
     try {
-      await setDoc(doc(db, "settings", "bookCategories"), { list: categories.map((c) => (c === oldName ? newName : c)) });
-      const q = query(collection(db, "books"), where("category", "==", oldName));
-      const snap = await getDocs(q);
-      for (const d of snap.docs) { try { await updateDoc(doc(db, "books", d.id), { category: newName }); } catch {} }
-    } catch {}
-    setEditingCategoryOld(null);
+      const nextList = categories.map((c) => (c === oldName ? newName : c));
+      const nextMeta = { ...categoryMeta };
+      const entry = { label: editCategoryLabel.trim(), keywords: editCategoryKeywords.trim() };
+      if (newName !== oldName) {
+        delete nextMeta[oldName];
+        nextMeta[newName] = entry;
+        const q = query(collection(db, "books"), where("category", "==", oldName));
+        const snap = await getDocs(q);
+        for (const d of snap.docs) {
+          try { await updateDoc(doc(db, "books", d.id), { category: newName }); } catch {}
+        }
+      } else {
+        nextMeta[newName] = entry;
+      }
+      await saveCategoryDoc(nextList, nextMeta);
+      setCategories(nextList);
+      setCategoryMeta(nextMeta);
+      setEditingCategoryOld(null);
+    } catch (err) {
+      console.error(err);
+      alert("Couldn't save category.");
+    }
   }
+
   async function deleteCategory(name) {
-    const count = books.filter((b) => b.category === name).length;
-    if (!window.confirm(count > 0 ? `${count} book(s) are in "${name}". Remove the category anyway?` : `Remove category "${name}"?`)) return;
+    const inCategory = books.filter((b) => (b.category || "") === name);
+    const count = inCategory.length;
+    if (count > 0) {
+      if (!window.confirm(`Delete section "${name}" AND all ${count} book(s)? This cannot be undone.`)) return;
+    } else {
+      if (!window.confirm(`Remove empty category "${name}"?`)) return;
+    }
     try {
-      await setDoc(doc(db, "settings", "bookCategories"), { list: categories.filter((c) => c !== name) });
-      const q = query(collection(db, "books"), where("category", "==", name));
-      const snap = await getDocs(q);
-      for (const d of snap.docs) { try { await updateDoc(doc(db, "books", d.id), { category: "" }); } catch {} }
-    } catch {}
+      if (count > 0) {
+        for (let i = 0; i < inCategory.length; i += 400) {
+          const chunk = inCategory.slice(i, i + 400);
+          const batch = writeBatch(db);
+          chunk.forEach((b) => batch.delete(doc(db, "books", b.id)));
+          await batch.commit();
+        }
+      }
+      const nextList = categories.filter((c) => c !== name);
+      const nextMeta = { ...categoryMeta };
+      delete nextMeta[name];
+      await saveCategoryDoc(nextList, nextMeta);
+      setCategories(nextList);
+      setCategoryMeta(nextMeta);
+    } catch (err) {
+      console.error(err);
+      alert("Couldn't delete category.");
+    }
   }
 
   async function addBook(e) {
@@ -3232,16 +3380,31 @@ export default function App() {
 
           {sheet === "bookCategories" && (
             <Modal title="Book Categories" onClose={() => setSheet(null)} wide>
+              <p style={{ fontSize: ".8rem", color: "var(--text-soft)", margin: "0 0 .85rem", lineHeight: 1.45 }}>
+                Short <b>code</b> (LN, HP…) stays for QR &amp; staff. Add a <b>full section name</b> so the student sidebar shows e.g. <b>LN · നോവൽ</b>.
+              </p>
               <form onSubmit={addCategory} style={{ display: "flex", gap: ".5rem", alignItems: "flex-end", marginBottom: "1rem" }}>
-                <div style={{ flex: 1 }}><label>New category name</label><input type="text" value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} placeholder="e.g. Fiqh" /></div>
+                <div style={{ flex: 1 }}><label>New category code</label><input type="text" value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} placeholder="e.g. LN" /></div>
                 <button type="submit" className="btn"><Plus size={16} /> Add</button>
               </form>
               <div className="row-list">
                 {categories.map((c) => {
                   const count = books.filter((b) => b.category === c).length;
+                  const meta = categoryMeta[c] || {};
                   return editingCategoryOld === c ? (
                     <form key={c} onSubmit={saveEditCategory} className="row-card" style={{ flexDirection: "column", alignItems: "stretch", gap: ".5rem" }}>
-                      <input type="text" value={editCategoryName} onChange={(e) => setEditCategoryName(e.target.value)} required />
+                      <div>
+                        <label style={{ fontSize: ".72rem" }}>Code</label>
+                        <input type="text" value={editCategoryName} onChange={(e) => setEditCategoryName(e.target.value)} required />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: ".72rem" }}>Section name (shown in student catalog)</label>
+                        <input type="text" value={editCategoryLabel} onChange={(e) => setEditCategoryLabel(e.target.value)} placeholder="e.g. നോവൽ / Novels" />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: ".72rem" }}>Keywords (search, optional)</label>
+                        <input type="text" value={editCategoryKeywords} onChange={(e) => setEditCategoryKeywords(e.target.value)} placeholder="novel, fiction, നോവൽ" />
+                      </div>
                       <div style={{ display: "flex", gap: ".5rem" }}>
                         <button type="submit" className="btn" style={{ flex: 1, justifyContent: "center" }}><Check size={14} /> Save</button>
                         <button type="button" className="btn secondary" style={{ flex: 1, justifyContent: "center" }} onClick={cancelEditCategory}><X size={14} /> Cancel</button>
@@ -3249,9 +3412,12 @@ export default function App() {
                     </form>
                   ) : (
                     <div key={c} className="row-card">
-                      <div><div className="title">{c}</div><div className="meta">{count} book{count === 1 ? "" : "s"}</div></div>
-                      <div style={{ display: "flex", gap: ".4rem" }}>
-                        <button className="btn secondary" onClick={() => startEditCategory(c)} aria-label="Rename category"><Pencil size={13} /></button>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="title">{c}{meta.label ? ` · ${meta.label}` : ""}</div>
+                        <div className="meta">{count} book{count === 1 ? "" : "s"}{meta.keywords ? ` · ${meta.keywords}` : ""}</div>
+                      </div>
+                      <div style={{ display: "flex", gap: ".4rem", flexShrink: 0 }}>
+                        <button className="btn secondary" onClick={() => startEditCategory(c)} aria-label="Edit category"><Pencil size={13} /></button>
                         <button className="btn secondary" onClick={() => deleteCategory(c)} aria-label="Remove category"><Trash2 size={13} /></button>
                       </div>
                     </div>
