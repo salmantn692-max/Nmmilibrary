@@ -5,7 +5,7 @@ import {
   ChevronRight, Lock, Camera, LogOut, Printer, Trash2, Bookmark,
   MessageCircle, CreditCard, Download, Award, GraduationCap, QrCode,
   Settings, Save, Palette, FileDown, BookOpen, Heart, Share2, Sparkles,
-  Filter, ChevronUp, TrendingUp, Eye, LayoutGrid, ArrowUpDown, Mic
+  Filter, ChevronUp, ChevronDown, TrendingUp, Eye, LayoutGrid, ArrowUpDown, Mic, Menu, Home
 } from "lucide-react";
 import { BrowserMultiFormatReader } from "@zxing/library";
 import QRCode from "qrcode";
@@ -456,6 +456,8 @@ export function PublicCatalog() {
   const [availableOnly, setAvailableOnly] = useState(false);
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [viewMode, setViewMode] = useState("browse");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [categoriesOpen, setCategoriesOpen] = useState(true);
   const [visibleCount, setVisibleCount] = useState(24);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [listening, setListening] = useState(false);
@@ -515,11 +517,12 @@ export function PublicCatalog() {
   const categoriesList = useMemo(() => {
     const cats = new Set();
     books.forEach((b) => {
-      if (b.category && b.category.trim() !== "" && b.category !== "Uncategorized") {
-        cats.add(b.category.trim());
-      }
+      const t = String(b.category || "").trim();
+      if (t && t !== UNCATEGORIZED) cats.add(t);
     });
-    return Array.from(cats).filter(cat => !cat.includes(",") && !cat.includes('"') && !cat.includes("? 8M")).sort();
+    return Array.from(cats).sort((a, b) =>
+      a.localeCompare(b, undefined, { sensitivity: "base", numeric: true })
+    );
   }, [books]);
 
   const categoryCounts = useMemo(() => {
@@ -728,11 +731,9 @@ export function PublicCatalog() {
         }
         .pc-app button, .pc-app input { font-family: inherit; }
         .pc-app img { max-width: 100%; height: auto; }
-        
+
         .pc-sticky-top {
-          position: sticky;
-          top: 0;
-          z-index: 40;
+          position: sticky; top: 0; z-index: 40;
           background: linear-gradient(180deg, #fff 0%, #F7F5FC 100%);
           border-bottom: 3px solid var(--sky);
           box-shadow: 0 4px 16px rgba(29, 11, 94, 0.1);
@@ -741,11 +742,73 @@ export function PublicCatalog() {
           padding:1.15rem 1.1rem 0.75rem; text-align:center;
           background: transparent; position: relative;
         }
-        .pc-header h1 { font-family:'Anek Malayalam', 'Noto Serif Malayalam', 'Playfair Display', serif; font-weight:800; font-size:1.65rem; color:var(--navy); margin:0; line-height:1.25; letter-spacing:-0.02em; }
-        @media (min-width: 480px) {
-          .pc-header h1 { font-size: 1.85rem; }
+        .pc-menu-btn {
+          position: absolute; left: 0.85rem; top: 1.1rem;
+          width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line);
+          background: #fff; display: flex; align-items: center; justify-content: center;
+          cursor: pointer; color: var(--navy); box-shadow: 0 2px 6px rgba(29,11,94,0.08); z-index: 2;
         }
+        .pc-header h1 { font-family:'Anek Malayalam', 'Noto Serif Malayalam', 'Playfair Display', serif; font-weight:800; font-size:1.55rem; color:var(--navy); margin:0; line-height:1.25; letter-spacing:-0.02em; }
+        @media (min-width: 480px) { .pc-header h1 { font-size: 1.75rem; } }
         .pc-sub { font-size:.82rem; color:#5A4A8A; margin-top:.2rem; font-weight:600; }
+
+        .pc-drawer-backdrop {
+          position: fixed; inset: 0; background: rgba(29,11,94,0.35); z-index: 80;
+        }
+        .pc-drawer {
+          position: fixed; top: 0; left: 0; bottom: 0; width: min(320px, 92vw);
+          background: #fff; z-index: 90; box-shadow: 8px 0 28px rgba(29,11,94,0.18);
+          display: flex; flex-direction: column;
+          animation: pcSlideIn .25s cubic-bezier(.16,1,.3,1);
+        }
+        @keyframes pcSlideIn { from { transform: translateX(-102%); } to { transform: translateX(0); } }
+        .pc-drawer-head {
+          display: flex; align-items: center; justify-content: space-between;
+          padding: 1rem; border-bottom: 1px solid var(--line); flex-shrink: 0;
+        }
+        .pc-drawer-head .title {
+          font-family: 'Anek Malayalam', 'Playfair Display', serif;
+          font-weight: 800; font-size: 1.05rem; color: var(--navy);
+        }
+        .pc-drawer-close {
+          width: 36px; height: 36px; border-radius: 50%; border: none;
+          background: var(--row-bg); display: flex; align-items: center; justify-content: center;
+          cursor: pointer; color: var(--text);
+        }
+        .pc-drawer-nav { flex: 1; overflow-y: auto; padding: 0.45rem 0 2rem; -webkit-overflow-scrolling: touch; }
+        .pc-nav-item {
+          display: flex; align-items: center; gap: 0.7rem; width: 100%;
+          padding: 0.85rem 1.15rem; border: none; background: transparent;
+          font-size: 0.95rem; font-weight: 600; color: #231e33;
+          cursor: pointer; text-align: left; font-family: inherit;
+        }
+        .pc-nav-item:hover { background: var(--row-bg); }
+        .pc-nav-item.active { background: #EDE7FC; color: var(--navy); }
+        .pc-nav-item svg { flex-shrink: 0; color: var(--navy); }
+        .pc-nav-item .chev {
+          margin-left: auto; color: var(--text-soft);
+          transition: transform .28s ease; display: flex; align-items: center;
+        }
+        .pc-nav-item .chev.open { transform: rotate(180deg); }
+        .pc-nav-sub {
+          display: none; border-left: 2px solid var(--line);
+          margin-left: 1.55rem; padding-bottom: 0.35rem;
+        }
+        .pc-nav-sub.open { display: block; }
+        .pc-nav-sub-item {
+          display: flex; align-items: center; justify-content: space-between;
+          width: 100%; padding: 0.55rem 0.85rem 0.55rem 0.75rem;
+          border: none; background: transparent; cursor: pointer;
+          font-size: 0.86rem; font-weight: 600; color: #231e33;
+          text-align: left; font-family: inherit; gap: 0.5rem;
+        }
+        .pc-nav-sub-item:hover { background: var(--row-bg); }
+        .pc-nav-sub-item.active { color: var(--navy); background: #EDE7FC; }
+        .pc-nav-sub-item .count {
+          font-size: 0.72rem; font-weight: 700; color: var(--text-soft);
+          background: var(--row-bg); padding: 0.12rem 0.45rem; border-radius: 999px; flex-shrink: 0;
+        }
+        .pc-nav-sub-item.active .count { background: #fff; color: var(--navy); }
         
         .pc-stats { display:flex; justify-content:center; gap:.7rem; margin-top:.7rem; flex-wrap:wrap; }
         .pc-stat {
@@ -768,13 +831,13 @@ export function PublicCatalog() {
         }
         .pc-tab:not(.active) .badge { background:var(--row-bg); color:var(--navy); }
         
-        .pc-search-wrap { padding:0.65rem 1.1rem .3rem; max-width:920px; margin:0 auto; position:relative; }
+        .pc-search-wrap { padding:1rem 1.1rem .35rem; max-width:920px; margin:0 auto; position:relative; }
         .pc-search { 
           width:100%; font-size:1rem; padding:.75rem 3.2rem .75rem 2.6rem; border:1px solid var(--line); 
           border-radius:999px; background:#fff; color:var(--text); box-shadow:0 2px 8px rgba(0,0,0,0.04); 
           font-family:'Anek Malayalam', inherit; 
         }
-        .pc-search:focus { outline:none; border-color:var(--sky); box-shadow:0 0 0 3px rgba(29,11,94,0.18); }
+        .pc-search:focus { outline:none; border-color:var(--sky); box-shadow:0 0 0 3px rgba(201,162,39,0.22); }
         .pc-search-icon { position:absolute; left:1.9rem; top:50%; transform:translateY(-42%); color:var(--text-soft); pointer-events:none; }
         .pc-mic-btn {
           position:absolute; right:1.7rem; top:50%; transform:translateY(-42%);
@@ -796,7 +859,7 @@ export function PublicCatalog() {
         }
         
         .pc-toolbar {
-          display:flex; align-items:center; gap:.5rem; padding:.25rem 1.1rem .7rem; max-width:920px; margin:0 auto; flex-wrap:wrap;
+          display:flex; align-items:center; gap:.5rem; padding:.4rem 1.1rem .55rem; max-width:920px; margin:0 auto; flex-wrap:wrap;
         }
         .pc-filter-btn, .pc-sort-btn {
           display:inline-flex; align-items:center; gap:.35rem; background:#fff; border:1px solid var(--line);
@@ -814,7 +877,7 @@ export function PublicCatalog() {
           font-size:.84rem; font-weight:600; cursor:pointer; color:var(--text); font-family:inherit;
         }
         .pc-sort-menu button:hover { background:var(--row-bg); }
-        .pc-sort-menu button.active { color:var(--navy); background:#EDE7FC; }
+        .pc-sort-menu button.active { color:var(--navy); background:#EAF2EB; }
         
         .pc-cat-scroll { display:flex; gap:.45rem; overflow-x:auto; padding:.3rem 1.1rem .65rem; max-width:920px; margin:0 auto; scrollbar-width:none; }
         .pc-cat-scroll::-webkit-scrollbar { display:none; }
@@ -942,6 +1005,9 @@ export function PublicCatalog() {
 
       <div className="pc-sticky-top">
       <div className="pc-header">
+        <button type="button" className="pc-menu-btn" onClick={() => setMenuOpen(true)} aria-label="Open menu">
+          <Menu size={20} />
+        </button>
         <h1>NMMI ISLAMIC LIBRARY</h1>
         <div className="pc-sub">Digital Book Catalog</div>
         {!loading && (
@@ -951,15 +1017,6 @@ export function PublicCatalog() {
             <span className="pc-stat"><b>{stats.categories}</b> categories</span>
           </div>
         )}
-        <div className="pc-tabs">
-          <button className={`pc-tab ${viewMode === "browse" ? "active" : ""}`} onClick={() => setViewMode("browse")}>
-            <LayoutGrid size={14} /> Browse
-          </button>
-          <button className={`pc-tab ${viewMode === "wishlist" ? "active" : ""}`} onClick={() => setViewMode("wishlist")}>
-            <Bookmark size={14} /> My Favourites
-            {wishlistIds.length > 0 && <span className="badge">{wishlistIds.length}</span>}
-          </button>
-        </div>
       </div>
       
       <div className="pc-search-wrap">
@@ -1012,6 +1069,73 @@ export function PublicCatalog() {
         </div>
       </div>
       </div>{/* end pc-sticky-top */}
+
+      {menuOpen && (
+        <>
+          <div className="pc-drawer-backdrop" onClick={() => setMenuOpen(false)} />
+          <aside className="pc-drawer" role="dialog" aria-label="Catalog menu">
+            <div className="pc-drawer-head">
+              <div className="title">Menu</div>
+              <button type="button" className="pc-drawer-close" onClick={() => setMenuOpen(false)} aria-label="Close">
+                <X size={18} />
+              </button>
+            </div>
+            <nav className="pc-drawer-nav">
+              <button
+                type="button"
+                className={`pc-nav-item ${viewMode === "browse" && selectedCategory === "ALL" ? "active" : ""}`}
+                onClick={() => { setViewMode("browse"); setSelectedCategory("ALL"); setMenuOpen(false); }}
+              >
+                <Home size={18} /> Home
+              </button>
+              <button
+                type="button"
+                className={`pc-nav-item ${viewMode === "wishlist" ? "active" : ""}`}
+                onClick={() => { setViewMode("wishlist"); setMenuOpen(false); }}
+              >
+                <Bookmark size={18} /> My Favourites
+                {wishlistIds.length > 0 && (
+                  <span style={{ marginLeft: "auto", fontSize: "0.72rem", fontWeight: 700, background: "var(--row-bg)", padding: "0.12rem 0.45rem", borderRadius: 999 }}>
+                    {wishlistIds.length}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                className="pc-nav-item"
+                onClick={() => setCategoriesOpen((v) => !v)}
+                aria-expanded={categoriesOpen}
+              >
+                <LayoutGrid size={18} /> Categories
+                <span className={`chev ${categoriesOpen ? "open" : ""}`}>
+                  <ChevronDown size={18} />
+                </span>
+              </button>
+              <div className={`pc-nav-sub ${categoriesOpen ? "open" : ""}`}>
+                <button
+                  type="button"
+                  className={`pc-nav-sub-item ${viewMode === "browse" && selectedCategory === "ALL" ? "active" : ""}`}
+                  onClick={() => { setViewMode("browse"); setSelectedCategory("ALL"); setMenuOpen(false); }}
+                >
+                  <span>All Books</span>
+                  <span className="count">{categoryCounts.ALL || 0}</span>
+                </button>
+                {categoriesList.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`pc-nav-sub-item ${selectedCategory === c ? "active" : ""}`}
+                    onClick={() => { setViewMode("browse"); setSelectedCategory(c); setMenuOpen(false); }}
+                  >
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", paddingRight: 8 }}>{c}</span>
+                    <span className="count">{categoryCounts[c] || 0}</span>
+                  </button>
+                ))}
+              </div>
+            </nav>
+          </aside>
+        </>
+      )}
 
       {viewMode === "browse" && (
         <div className="pc-cat-scroll">
