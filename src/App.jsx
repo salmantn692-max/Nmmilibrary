@@ -452,14 +452,12 @@ export function PublicCatalog() {
   const [query, setQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [selectedBook, setSelectedBook] = useState(null);
-  const [sortBy, setSortBy] = useState("popular");
+  const [sortBy, setSortBy] = useState("code");
   const [availableOnly, setAvailableOnly] = useState(false);
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [viewMode, setViewMode] = useState("browse");
   const [menuOpen, setMenuOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
-  const [settingsCategories, setSettingsCategories] = useState([]);
-  const [categoryMeta, setCategoryMeta] = useState({});
   const [visibleCount, setVisibleCount] = useState(24);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [listening, setListening] = useState(false);
@@ -492,25 +490,6 @@ export function PublicCatalog() {
   }, []);
 
   useEffect(() => {
-    const unsub = onSnapshot(doc(db, "settings", "bookCategories"),
-      (snap) => {
-        if (!snap.exists()) {
-          setSettingsCategories([]);
-          setCategoryMeta({});
-          return;
-        }
-        const data = snap.data() || {};
-        const list = Array.isArray(data.list) ? data.list.map(String) : [];
-        const meta = data.meta && typeof data.meta === "object" ? data.meta : {};
-        setSettingsCategories(list);
-        setCategoryMeta(meta);
-      },
-      () => { setSettingsCategories([]); setCategoryMeta({}); }
-    );
-    return unsub;
-  }, []);
-
-  useEffect(() => {
     const SR = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
     setVoiceSupported(!!SR);
   }, []);
@@ -537,24 +516,13 @@ export function PublicCatalog() {
 
   const categoriesList = useMemo(() => {
     const cats = new Set();
-    settingsCategories.forEach((c) => {
-      const t = String(c || "").trim();
-      if (t && t !== UNCATEGORIZED) cats.add(t);
-    });
     books.forEach((b) => {
-      const t = String(b.category || "").trim();
-      if (t && t !== UNCATEGORIZED) cats.add(t);
+      if (b.category && b.category.trim() !== "" && b.category !== "Uncategorized") {
+        cats.add(b.category.trim());
+      }
     });
-    return Array.from(cats).sort((a, b) =>
-      a.localeCompare(b, undefined, { sensitivity: "base", numeric: true })
-    );
-  }, [books, settingsCategories]);
-
-  const categoryDisplayName = (code) => {
-    const label = categoryMeta[code]?.label;
-    if (label && String(label).trim()) return `${code} · ${String(label).trim()}`;
-    return code;
-  };
+    return Array.from(cats).filter(cat => !cat.includes(",") && !cat.includes('"') && !cat.includes("? 8M")).sort();
+  }, [books]);
 
   const categoryCounts = useMemo(() => {
     const map = { ALL: books.length };
@@ -587,13 +555,12 @@ export function PublicCatalog() {
       );
     }
     if (sortBy === "popular") {
-      list.sort((a, b) => (b.likes || 0) - (a.likes || 0) || (a.title || "").localeCompare(b.title || "", "ml"));
-    } else if (sortBy === "available") {
-      list.sort((a, b) => (b.availableCopies || 0) - (a.availableCopies || 0) || (a.title || "").localeCompare(b.title || "", "ml"));
+      list.sort((a, b) => (b.likes || 0) - (a.likes || 0) || (a.code || "").localeCompare(b.code || "", undefined, { numeric: true, sensitivity: "base" }));
     } else if (sortBy === "title") {
-      list.sort((a, b) => (a.title || "").localeCompare(b.title || "", "ml"));
-    } else if (sortBy === "newest") {
-      list.sort((a, b) => String(b.id || "").localeCompare(String(a.id || "")));
+      list.sort((a, b) => (a.title || "").localeCompare(b.title || "", "ml") || (a.code || "").localeCompare(b.code || "", undefined, { numeric: true, sensitivity: "base" }));
+    } else {
+      // Default: book code order (SH1, SH2, … SH10)
+      list.sort((a, b) => (a.code || "").localeCompare(b.code || "", undefined, { numeric: true, sensitivity: "base" }));
     }
     return list;
   }, [query, books, selectedCategory, sortBy, availableOnly, viewMode, wishlistBooks]);
@@ -739,10 +706,9 @@ export function PublicCatalog() {
   };
 
   const sortLabels = {
+    code: "By Code",
     popular: "Most Liked",
-    available: "Available First",
-    title: "Title AZ",
-    newest: "Newest",
+    title: "Title A–Z",
   };
 
   return (
@@ -751,8 +717,8 @@ export function PublicCatalog() {
         @import url('https://fonts.googleapis.com/css2?family=Anek+Malayalam:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&family=Inter:wght@400;500;600;700&family=Noto+Sans+Malayalam:wght@400;500;600;700&family=Noto+Serif+Malayalam:wght@700;800&display=swap');
         
         .pc-app { 
-          --navy:#1B4D3E; --maroon:#8B2E3C; --sky:#C9A227; --text:#2B2420; --text-soft:#7A6F5D; 
-          --line:#E8DCC0; --row-bg:#FBF2D9; --bg:#FDF8ED; --indigo:#2C6E5C;
+          --navy:#6434eb; --maroon:#8B2E3C; --sky:#8B6CF0; --text:#2B2420; --text-soft:#6B6578; 
+          --line:#E4DFF5; --row-bg:#F3EFFC; --bg:#F8F6FD; --indigo:#6434eb;
           font-family:'Anek Malayalam', 'Inter', -apple-system, sans-serif;
           min-height:100vh; background:var(--bg); color:var(--text);
           padding-bottom:4rem;
@@ -765,11 +731,14 @@ export function PublicCatalog() {
         
         .pc-header { 
           padding:1.25rem 1.1rem 1rem; text-align:center; border-bottom:3px solid var(--sky); 
-          background:linear-gradient(180deg,#fff 0%,#FDF8ED 100%); position:sticky; top:0; z-index:20; 
-          box-shadow:0 2px 12px rgba(27,77,62,0.08);
+          background:linear-gradient(180deg,#fff 0%,#F8F6FD 100%); position:sticky; top:0; z-index:20; 
+          box-shadow:0 2px 12px rgba(100,52,235,0.1);
         }
-        .pc-header h1 { font-family:'Anek Malayalam', 'Noto Serif Malayalam', 'Playfair Display', serif; font-weight:800; font-size:1.35rem; color:var(--navy); margin:0; line-height:1.3; }
-        .pc-sub { font-size:.82rem; color:var(--maroon); margin-top:.15rem; font-weight:500; }
+        .pc-header h1 { font-family:'Anek Malayalam', 'Noto Serif Malayalam', 'Playfair Display', serif; font-weight:800; font-size:1.65rem; color:var(--navy); margin:0; line-height:1.25; letter-spacing:-0.02em; }
+        @media (min-width: 480px) {
+          .pc-header h1 { font-size: 1.85rem; }
+        }
+        .pc-sub { font-size:.82rem; color:#7B6BB0; margin-top:.2rem; font-weight:600; }
         
         .pc-stats { display:flex; justify-content:center; gap:.7rem; margin-top:.7rem; flex-wrap:wrap; }
         .pc-stat {
@@ -838,7 +807,7 @@ export function PublicCatalog() {
           font-size:.84rem; font-weight:600; cursor:pointer; color:var(--text); font-family:inherit;
         }
         .pc-sort-menu button:hover { background:var(--row-bg); }
-        .pc-sort-menu button.active { color:var(--navy); background:#EAF2EB; }
+        .pc-sort-menu button.active { color:var(--navy); background:#EDE7FC; }
         
         .pc-cat-scroll { display:flex; gap:.45rem; overflow-x:auto; padding:.3rem 1.1rem .65rem; max-width:920px; margin:0 auto; scrollbar-width:none; }
         .pc-cat-scroll::-webkit-scrollbar { display:none; }
@@ -935,7 +904,7 @@ export function PublicCatalog() {
         
         .pc-scroll-top {
           position:fixed; bottom:1.4rem; right:1.2rem; z-index:40; width:44px; height:44px; border-radius:50%;
-          background:var(--navy); color:#fff; border:none; box-shadow:0 4px 16px rgba(27,77,62,.35);
+          background:var(--navy); color:#fff; border:none; box-shadow:0 4px 16px rgba(100,52,235,.35);
           display:flex; align-items:center; justify-content:center; cursor:pointer; transition:opacity .2s, transform .2s;
         }
         .pc-scroll-top:hover { transform:scale(1.06); }
@@ -965,19 +934,19 @@ export function PublicCatalog() {
 
         .pc-header { position: relative; }
         .pc-menu-btn {
-          position: absolute; left: 0.85rem; top: 1.1rem;
+          position: absolute; left: 0.85rem; top: 1.15rem;
           width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line);
           background: #fff; display: flex; align-items: center; justify-content: center;
-          cursor: pointer; color: var(--navy); box-shadow: 0 2px 6px rgba(0,0,0,0.05); z-index: 2;
+          cursor: pointer; color: var(--navy); box-shadow: 0 2px 6px rgba(100,52,235,0.08); z-index: 2;
         }
         .pc-drawer-backdrop {
-          position: fixed; inset: 0; background: rgba(0,0,0,0.42); z-index: 80;
+          position: fixed; inset: 0; background: rgba(40,30,60,0.4); z-index: 80;
           animation: pcFadeIn .2s ease;
         }
         @keyframes pcFadeIn { from { opacity: 0; } to { opacity: 1; } }
         .pc-drawer {
           position: fixed; top: 0; left: 0; bottom: 0; width: min(320px, 92vw);
-          background: #fff; z-index: 90; box-shadow: 8px 0 28px rgba(0,0,0,0.14);
+          background: #fff; z-index: 90; box-shadow: 8px 0 28px rgba(100,52,235,0.15);
           display: flex; flex-direction: column;
           animation: pcSlideIn .25s cubic-bezier(.16,1,.3,1);
         }
@@ -1005,8 +974,8 @@ export function PublicCatalog() {
           font-size: 0.95rem; font-weight: 600; color: var(--text);
           cursor: pointer; text-align: left; font-family: inherit;
         }
-        .pc-nav-item:hover { background: #F7F3E8; }
-        .pc-nav-item.active { background: #EAF3EC; color: var(--navy); }
+        .pc-nav-item:hover { background: var(--row-bg); }
+        .pc-nav-item.active { background: #EDE7FC; color: var(--navy); }
         .pc-nav-item svg { flex-shrink: 0; color: var(--navy); }
         .pc-nav-item .chev {
           margin-left: auto; color: var(--text-soft);
@@ -1021,13 +990,6 @@ export function PublicCatalog() {
           padding-bottom: 0.35rem;
         }
         .pc-nav-sub.open { display: block; }
-        @keyframes pcNavCatIn {
-          from { opacity: 0; transform: translateY(-10px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        .pc-nav-sub.open .pc-nav-sub-item {
-          animation: pcNavCatIn 0.2s ease both;
-        }
         .pc-nav-sub-item {
           display: flex; align-items: center; justify-content: space-between;
           width: 100%; padding: 0.55rem 0.85rem 0.55rem 0.75rem;
@@ -1035,28 +997,14 @@ export function PublicCatalog() {
           font-size: 0.86rem; font-weight: 600; color: var(--text);
           text-align: left; font-family: inherit; gap: 0.5rem;
         }
-        .pc-nav-sub-item:hover { background: #F7F3E8; }
-        .pc-nav-sub-item.active { color: var(--navy); background: #EAF3EC; }
-        .pc-nav-sub-item .cat-text {
-          min-width: 0; flex: 1; overflow: hidden;
-        }
-        .pc-nav-sub-item .cat-code {
-          font-weight: 800; color: var(--navy);
-        }
-        .pc-nav-sub-item .cat-label {
-          display: block; font-size: 0.75rem; font-weight: 600;
-          color: var(--text-soft); margin-top: 0.12rem;
-          white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        }
+        .pc-nav-sub-item:hover { background: var(--row-bg); }
+        .pc-nav-sub-item.active { color: var(--navy); background: #EDE7FC; }
         .pc-nav-sub-item .count {
           font-size: 0.72rem; font-weight: 700; color: var(--text-soft);
           background: var(--row-bg); padding: 0.12rem 0.45rem; border-radius: 999px;
           flex-shrink: 0;
         }
         .pc-nav-sub-item.active .count { background: #fff; color: var(--navy); }
-        @media (prefers-reduced-motion: reduce) {
-          .pc-nav-sub.open .pc-nav-sub-item { animation: none !important; }
-        }
       `}</style>
 
       <div className="pc-header">
@@ -1072,15 +1020,6 @@ export function PublicCatalog() {
             <span className="pc-stat"><b>{stats.categories}</b> categories</span>
           </div>
         )}
-        <div className="pc-tabs">
-          <button className={`pc-tab ${viewMode === "browse" ? "active" : ""}`} onClick={() => setViewMode("browse")}>
-            <LayoutGrid size={14} /> Browse
-          </button>
-          <button className={`pc-tab ${viewMode === "wishlist" ? "active" : ""}`} onClick={() => setViewMode("wishlist")}>
-            <Bookmark size={14} /> My Favourites
-            {wishlistIds.length > 0 && <span className="badge">{wishlistIds.length}</span>}
-          </button>
-        </div>
       </div>
 
       {menuOpen && (
@@ -1113,7 +1052,6 @@ export function PublicCatalog() {
                   </span>
                 )}
               </button>
-
               <button
                 type="button"
                 className="pc-nav-item"
@@ -1129,33 +1067,22 @@ export function PublicCatalog() {
                 <button
                   type="button"
                   className={`pc-nav-sub-item ${viewMode === "browse" && selectedCategory === "ALL" ? "active" : ""}`}
-                  style={{ animationDelay: "0s" }}
                   onClick={() => { setViewMode("browse"); setSelectedCategory("ALL"); setMenuOpen(false); }}
                 >
-                  <span className="cat-text"><span className="cat-code">All Books</span></span>
+                  <span>All Books</span>
                   <span className="count">{categoryCounts.ALL || 0}</span>
                 </button>
-                {categoriesList.map((c, i) => {
-                  const label = (categoryMeta[c] && categoryMeta[c].label) ? String(categoryMeta[c].label).trim() : "";
-                  return (
-                    <button
-                      key={c}
-                      type="button"
-                      className={`pc-nav-sub-item ${selectedCategory === c ? "active" : ""}`}
-                      style={{ animationDelay: `${Math.min((i + 1) * 0.04, 1.2)}s` }}
-                      onClick={() => { setViewMode("browse"); setSelectedCategory(c); setMenuOpen(false); }}
-                    >
-                      <span className="cat-text">
-                        <span className="cat-code">{c}</span>
-                        {label ? <span className="cat-label">{label}</span> : null}
-                      </span>
-                      <span className="count">{categoryCounts[c] || 0}</span>
-                    </button>
-                  );
-                })}
-                {categoriesList.length === 0 && (
-                  <div style={{ padding: "0.5rem 1rem", fontSize: "0.82rem", color: "var(--text-soft)" }}>No categories yet</div>
-                )}
+                {categoriesList.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`pc-nav-sub-item ${selectedCategory === c ? "active" : ""}`}
+                    onClick={() => { setViewMode("browse"); setSelectedCategory(c); setMenuOpen(false); }}
+                  >
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", paddingRight: 8 }}>{c}</span>
+                    <span className="count">{categoryCounts[c] || 0}</span>
+                  </button>
+                ))}
               </div>
             </nav>
           </aside>
@@ -1219,7 +1146,7 @@ export function PublicCatalog() {
           </button>
           {categoriesList.map((c) => (
             <button key={c} className={`pc-cat-btn ${selectedCategory === c ? "active" : ""}`} onClick={() => setSelectedCategory(c)}>
-              {categoryDisplayName(c)} <span className="count">{categoryCounts[c] || 0}</span>
+              {c} <span className="count">{categoryCounts[c] || 0}</span>
             </button>
           ))}
         </div>
@@ -1471,10 +1398,7 @@ export default function App() {
   const [editingClassOld, setEditingClassOld] = useState(null);
   const [editClassName, setEditClassName] = useState("");
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
-  const [categoryMeta, setCategoryMeta] = useState({});
   const [newCategoryName, setNewCategoryName] = useState("");
-  const [editCategoryLabel, setEditCategoryLabel] = useState("");
-  const [editCategoryKeywords, setEditCategoryKeywords] = useState("");
   const [editingCategoryOld, setEditingCategoryOld] = useState(null);
   const [editCategoryName, setEditCategoryName] = useState("");
 
@@ -1633,12 +1557,9 @@ export default function App() {
       else { setClasses(DEFAULT_CLASSES); try { await setDoc(doc(db, "settings", "classes"), { list: DEFAULT_CLASSES }); } catch {} }
     }));
     unsubs.push(onSnapshot(doc(db, "settings", "bookCategories"), async (snap) => {
-      const data = snap.exists() ? snap.data() : null;
-      const list = data ? data.list : null;
-      const meta = data && data.meta && typeof data.meta === "object" ? data.meta : {};
-      setCategoryMeta(meta);
+      const list = snap.exists() ? snap.data().list : null;
       if (Array.isArray(list) && list.length > 0) setCategories(list);
-      else { setCategories(DEFAULT_CATEGORIES); try { await setDoc(doc(db, "settings", "bookCategories"), { list: DEFAULT_CATEGORIES, meta: {} }); } catch {} }
+      else { setCategories(DEFAULT_CATEGORIES); try { await setDoc(doc(db, "settings", "bookCategories"), { list: DEFAULT_CATEGORIES }); } catch {} }
     }));
     unsubs.push(onSnapshot(doc(db, "settings", "app"), (snap) => {
       if (snap.exists()) { const merged = { ...SETTINGS_DEFAULTS, ...snap.data() }; setAppSettings(merged); setSettingsDraft(merged); }
@@ -1740,102 +1661,35 @@ export default function App() {
     if (!window.confirm(count > 0 ? `${count} student(s) are in "${name}". Remove the class anyway?` : `Remove class "${name}"?`)) return;
     try { await setDoc(doc(db, "settings", "classes"), { list: classes.filter((c) => c !== name) }); } catch {}
   }
-  async function saveCategoryDoc(list, meta) {
-    await setDoc(doc(db, "settings", "bookCategories"), { list, meta: meta || {} });
-  }
-
   async function addCategory(e) {
-    e.preventDefault();
-    const name = newCategoryName.trim();
-    if (!name) return;
-    if (categories.some((c) => c.toLowerCase() === name.toLowerCase())) {
-      alert("Category already exists.");
-      setNewCategoryName("");
-      return;
-    }
-    try {
-      const nextList = [...categories, name];
-      const nextMeta = { ...categoryMeta, [name]: { label: "", keywords: "" } };
-      await saveCategoryDoc(nextList, nextMeta);
-      setCategories(nextList);
-      setCategoryMeta(nextMeta);
-      setNewCategoryName("");
-    } catch (err) {
-      console.error(err);
-      alert("Couldn't add category.");
-    }
+    e.preventDefault(); const name = newCategoryName.trim(); if (!name) return;
+    if (categories.some((c) => c.toLowerCase() === name.toLowerCase())) { setNewCategoryName(""); return; }
+    try { await setDoc(doc(db, "settings", "bookCategories"), { list: [...categories, name] }); } catch {}
+    setNewCategoryName("");
   }
-
-  function startEditCategory(n) {
-    setEditingCategoryOld(n);
-    setEditCategoryName(n);
-    const m = categoryMeta[n] || {};
-    setEditCategoryLabel(m.label || "");
-    setEditCategoryKeywords(m.keywords || "");
-  }
+  function startEditCategory(n) { setEditingCategoryOld(n); setEditCategoryName(n); }
   function cancelEditCategory() { setEditingCategoryOld(null); }
-
   async function saveEditCategory(e) {
-    e.preventDefault();
-    const oldName = editingCategoryOld;
-    const newName = editCategoryName.trim();
-    if (!newName) return;
-    if (newName !== oldName && categories.some((c) => c !== oldName && c.toLowerCase() === newName.toLowerCase())) {
-      alert("Category code already exists.");
-      return;
-    }
+    e.preventDefault(); const oldName = editingCategoryOld, newName = editCategoryName.trim();
+    if (!newName || newName === oldName) { setEditingCategoryOld(null); return; }
+    if (categories.some((c) => c !== oldName && c.toLowerCase() === newName.toLowerCase())) return;
     try {
-      const nextList = categories.map((c) => (c === oldName ? newName : c));
-      const nextMeta = { ...categoryMeta };
-      const entry = { label: editCategoryLabel.trim(), keywords: editCategoryKeywords.trim() };
-      if (newName !== oldName) {
-        delete nextMeta[oldName];
-        nextMeta[newName] = entry;
-        const q = query(collection(db, "books"), where("category", "==", oldName));
-        const snap = await getDocs(q);
-        for (const d of snap.docs) {
-          try { await updateDoc(doc(db, "books", d.id), { category: newName }); } catch {}
-        }
-      } else {
-        nextMeta[newName] = entry;
-      }
-      await saveCategoryDoc(nextList, nextMeta);
-      setCategories(nextList);
-      setCategoryMeta(nextMeta);
-      setEditingCategoryOld(null);
-    } catch (err) {
-      console.error(err);
-      alert("Couldn't save category.");
-    }
+      await setDoc(doc(db, "settings", "bookCategories"), { list: categories.map((c) => (c === oldName ? newName : c)) });
+      const q = query(collection(db, "books"), where("category", "==", oldName));
+      const snap = await getDocs(q);
+      for (const d of snap.docs) { try { await updateDoc(doc(db, "books", d.id), { category: newName }); } catch {} }
+    } catch {}
+    setEditingCategoryOld(null);
   }
-
   async function deleteCategory(name) {
-    const inCategory = books.filter((b) => (b.category || "") === name);
-    const count = inCategory.length;
-    if (count > 0) {
-      if (!window.confirm(`Delete section "${name}" AND all ${count} book(s)? This cannot be undone.`)) return;
-    } else {
-      if (!window.confirm(`Remove empty category "${name}"?`)) return;
-    }
+    const count = books.filter((b) => b.category === name).length;
+    if (!window.confirm(count > 0 ? `${count} book(s) are in "${name}". Remove the category anyway?` : `Remove category "${name}"?`)) return;
     try {
-      if (count > 0) {
-        for (let i = 0; i < inCategory.length; i += 400) {
-          const chunk = inCategory.slice(i, i + 400);
-          const batch = writeBatch(db);
-          chunk.forEach((b) => batch.delete(doc(db, "books", b.id)));
-          await batch.commit();
-        }
-      }
-      const nextList = categories.filter((c) => c !== name);
-      const nextMeta = { ...categoryMeta };
-      delete nextMeta[name];
-      await saveCategoryDoc(nextList, nextMeta);
-      setCategories(nextList);
-      setCategoryMeta(nextMeta);
-    } catch (err) {
-      console.error(err);
-      alert("Couldn't delete category.");
-    }
+      await setDoc(doc(db, "settings", "bookCategories"), { list: categories.filter((c) => c !== name) });
+      const q = query(collection(db, "books"), where("category", "==", name));
+      const snap = await getDocs(q);
+      for (const d of snap.docs) { try { await updateDoc(doc(db, "books", d.id), { category: "" }); } catch {} }
+    } catch {}
   }
 
   async function addBook(e) {
@@ -3380,31 +3234,16 @@ export default function App() {
 
           {sheet === "bookCategories" && (
             <Modal title="Book Categories" onClose={() => setSheet(null)} wide>
-              <p style={{ fontSize: ".8rem", color: "var(--text-soft)", margin: "0 0 .85rem", lineHeight: 1.45 }}>
-                Short <b>code</b> (LN, HP…) stays for QR &amp; staff. Add a <b>full section name</b> so the student sidebar shows e.g. <b>LN · നോവൽ</b>.
-              </p>
               <form onSubmit={addCategory} style={{ display: "flex", gap: ".5rem", alignItems: "flex-end", marginBottom: "1rem" }}>
-                <div style={{ flex: 1 }}><label>New category code</label><input type="text" value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} placeholder="e.g. LN" /></div>
+                <div style={{ flex: 1 }}><label>New category name</label><input type="text" value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} placeholder="e.g. Fiqh" /></div>
                 <button type="submit" className="btn"><Plus size={16} /> Add</button>
               </form>
               <div className="row-list">
                 {categories.map((c) => {
                   const count = books.filter((b) => b.category === c).length;
-                  const meta = categoryMeta[c] || {};
                   return editingCategoryOld === c ? (
                     <form key={c} onSubmit={saveEditCategory} className="row-card" style={{ flexDirection: "column", alignItems: "stretch", gap: ".5rem" }}>
-                      <div>
-                        <label style={{ fontSize: ".72rem" }}>Code</label>
-                        <input type="text" value={editCategoryName} onChange={(e) => setEditCategoryName(e.target.value)} required />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: ".72rem" }}>Section name (shown in student catalog)</label>
-                        <input type="text" value={editCategoryLabel} onChange={(e) => setEditCategoryLabel(e.target.value)} placeholder="e.g. നോവൽ / Novels" />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: ".72rem" }}>Keywords (search, optional)</label>
-                        <input type="text" value={editCategoryKeywords} onChange={(e) => setEditCategoryKeywords(e.target.value)} placeholder="novel, fiction, നോവൽ" />
-                      </div>
+                      <input type="text" value={editCategoryName} onChange={(e) => setEditCategoryName(e.target.value)} required />
                       <div style={{ display: "flex", gap: ".5rem" }}>
                         <button type="submit" className="btn" style={{ flex: 1, justifyContent: "center" }}><Check size={14} /> Save</button>
                         <button type="button" className="btn secondary" style={{ flex: 1, justifyContent: "center" }} onClick={cancelEditCategory}><X size={14} /> Cancel</button>
@@ -3412,12 +3251,9 @@ export default function App() {
                     </form>
                   ) : (
                     <div key={c} className="row-card">
-                      <div style={{ minWidth: 0 }}>
-                        <div className="title">{c}{meta.label ? ` · ${meta.label}` : ""}</div>
-                        <div className="meta">{count} book{count === 1 ? "" : "s"}{meta.keywords ? ` · ${meta.keywords}` : ""}</div>
-                      </div>
-                      <div style={{ display: "flex", gap: ".4rem", flexShrink: 0 }}>
-                        <button className="btn secondary" onClick={() => startEditCategory(c)} aria-label="Edit category"><Pencil size={13} /></button>
+                      <div><div className="title">{c}</div><div className="meta">{count} book{count === 1 ? "" : "s"}</div></div>
+                      <div style={{ display: "flex", gap: ".4rem" }}>
+                        <button className="btn secondary" onClick={() => startEditCategory(c)} aria-label="Rename category"><Pencil size={13} /></button>
                         <button className="btn secondary" onClick={() => deleteCategory(c)} aria-label="Remove category"><Trash2 size={13} /></button>
                       </div>
                     </div>
