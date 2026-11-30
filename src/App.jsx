@@ -459,6 +459,7 @@ export function PublicCatalog() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [settingsCategories, setSettingsCategories] = useState([]);
+  const [categoryMeta, setCategoryMeta] = useState({});
   const [visibleCount, setVisibleCount] = useState(24);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [listening, setListening] = useState(false);
@@ -493,10 +494,18 @@ export function PublicCatalog() {
   useEffect(() => {
     const unsub = onSnapshot(doc(db, "settings", "bookCategories"),
       (snap) => {
-        const list = snap.exists() ? snap.data().list : null;
-        setSettingsCategories(Array.isArray(list) ? list.map(String) : []);
+        if (!snap.exists()) {
+          setSettingsCategories([]);
+          setCategoryMeta({});
+          return;
+        }
+        const data = snap.data() || {};
+        const list = Array.isArray(data.list) ? data.list.map(String) : [];
+        const meta = data.meta && typeof data.meta === "object" ? data.meta : {};
+        setSettingsCategories(list);
+        setCategoryMeta(meta);
       },
-      () => setSettingsCategories([])
+      () => { setSettingsCategories([]); setCategoryMeta({}); }
     );
     return unsub;
   }, []);
@@ -540,6 +549,12 @@ export function PublicCatalog() {
       a.localeCompare(b, undefined, { sensitivity: "base", numeric: true })
     );
   }, [books, settingsCategories]);
+
+  const categoryDisplayName = (code) => {
+    const label = categoryMeta[code]?.label;
+    if (label && String(label).trim()) return `${code} · ${String(label).trim()}`;
+    return code;
+  };
 
   const categoryCounts = useMemo(() => {
     const map = { ALL: books.length };
@@ -961,7 +976,7 @@ export function PublicCatalog() {
         }
         @keyframes pcFadeIn { from { opacity: 0; } to { opacity: 1; } }
         .pc-drawer {
-          position: fixed; top: 0; left: 0; bottom: 0; width: min(310px, 90vw);
+          position: fixed; top: 0; left: 0; bottom: 0; width: min(320px, 92vw);
           background: #fff; z-index: 90; box-shadow: 8px 0 28px rgba(0,0,0,0.14);
           display: flex; flex-direction: column;
           animation: pcSlideIn .25s cubic-bezier(.16,1,.3,1);
@@ -1015,13 +1030,24 @@ export function PublicCatalog() {
         }
         .pc-nav-sub-item {
           display: flex; align-items: center; justify-content: space-between;
-          width: 100%; padding: 0.55rem 1rem 0.55rem 0.85rem;
+          width: 100%; padding: 0.55rem 0.85rem 0.55rem 0.75rem;
           border: none; background: transparent; cursor: pointer;
-          font-size: 0.88rem; font-weight: 600; color: var(--text);
-          text-align: left; font-family: inherit;
+          font-size: 0.86rem; font-weight: 600; color: var(--text);
+          text-align: left; font-family: inherit; gap: 0.5rem;
         }
         .pc-nav-sub-item:hover { background: #F7F3E8; }
         .pc-nav-sub-item.active { color: var(--navy); background: #EAF3EC; }
+        .pc-nav-sub-item .cat-text {
+          min-width: 0; flex: 1; overflow: hidden;
+        }
+        .pc-nav-sub-item .cat-code {
+          font-weight: 800; color: var(--navy);
+        }
+        .pc-nav-sub-item .cat-label {
+          display: block; font-size: 0.75rem; font-weight: 600;
+          color: var(--text-soft); margin-top: 0.12rem;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
         .pc-nav-sub-item .count {
           font-size: 0.72rem; font-weight: 700; color: var(--text-soft);
           background: var(--row-bg); padding: 0.12rem 0.45rem; border-radius: 999px;
@@ -1106,21 +1132,27 @@ export function PublicCatalog() {
                   style={{ animationDelay: "0s" }}
                   onClick={() => { setViewMode("browse"); setSelectedCategory("ALL"); setMenuOpen(false); }}
                 >
-                  <span>All Books</span>
+                  <span className="cat-text"><span className="cat-code">All Books</span></span>
                   <span className="count">{categoryCounts.ALL || 0}</span>
                 </button>
-                {categoriesList.map((c, i) => (
-                  <button
-                    key={c}
-                    type="button"
-                    className={`pc-nav-sub-item ${selectedCategory === c ? "active" : ""}`}
-                    style={{ animationDelay: `${Math.min((i + 1) * 0.05, 1.25)}s` }}
-                    onClick={() => { setViewMode("browse"); setSelectedCategory(c); setMenuOpen(false); }}
-                  >
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", paddingRight: 8 }}>{c}</span>
-                    <span className="count">{categoryCounts[c] || 0}</span>
-                  </button>
-                ))}
+                {categoriesList.map((c, i) => {
+                  const label = (categoryMeta[c] && categoryMeta[c].label) ? String(categoryMeta[c].label).trim() : "";
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      className={`pc-nav-sub-item ${selectedCategory === c ? "active" : ""}`}
+                      style={{ animationDelay: `${Math.min((i + 1) * 0.04, 1.2)}s` }}
+                      onClick={() => { setViewMode("browse"); setSelectedCategory(c); setMenuOpen(false); }}
+                    >
+                      <span className="cat-text">
+                        <span className="cat-code">{c}</span>
+                        {label ? <span className="cat-label">{label}</span> : null}
+                      </span>
+                      <span className="count">{categoryCounts[c] || 0}</span>
+                    </button>
+                  );
+                })}
                 {categoriesList.length === 0 && (
                   <div style={{ padding: "0.5rem 1rem", fontSize: "0.82rem", color: "var(--text-soft)" }}>No categories yet</div>
                 )}
@@ -1187,7 +1219,7 @@ export function PublicCatalog() {
           </button>
           {categoriesList.map((c) => (
             <button key={c} className={`pc-cat-btn ${selectedCategory === c ? "active" : ""}`} onClick={() => setSelectedCategory(c)}>
-              {c} <span className="count">{categoryCounts[c] || 0}</span>
+              {categoryDisplayName(c)} <span className="count">{categoryCounts[c] || 0}</span>
             </button>
           ))}
         </div>
@@ -1439,7 +1471,10 @@ export default function App() {
   const [editingClassOld, setEditingClassOld] = useState(null);
   const [editClassName, setEditClassName] = useState("");
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
+  const [categoryMeta, setCategoryMeta] = useState({});
   const [newCategoryName, setNewCategoryName] = useState("");
+  const [editCategoryLabel, setEditCategoryLabel] = useState("");
+  const [editCategoryKeywords, setEditCategoryKeywords] = useState("");
   const [editingCategoryOld, setEditingCategoryOld] = useState(null);
   const [editCategoryName, setEditCategoryName] = useState("");
 
@@ -1598,9 +1633,12 @@ export default function App() {
       else { setClasses(DEFAULT_CLASSES); try { await setDoc(doc(db, "settings", "classes"), { list: DEFAULT_CLASSES }); } catch {} }
     }));
     unsubs.push(onSnapshot(doc(db, "settings", "bookCategories"), async (snap) => {
-      const list = snap.exists() ? snap.data().list : null;
+      const data = snap.exists() ? snap.data() : null;
+      const list = data ? data.list : null;
+      const meta = data && data.meta && typeof data.meta === "object" ? data.meta : {};
+      setCategoryMeta(meta);
       if (Array.isArray(list) && list.length > 0) setCategories(list);
-      else { setCategories(DEFAULT_CATEGORIES); try { await setDoc(doc(db, "settings", "bookCategories"), { list: DEFAULT_CATEGORIES }); } catch {} }
+      else { setCategories(DEFAULT_CATEGORIES); try { await setDoc(doc(db, "settings", "bookCategories"), { list: DEFAULT_CATEGORIES, meta: {} }); } catch {} }
     }));
     unsubs.push(onSnapshot(doc(db, "settings", "app"), (snap) => {
       if (snap.exists()) { const merged = { ...SETTINGS_DEFAULTS, ...snap.data() }; setAppSettings(merged); setSettingsDraft(merged); }
@@ -1702,35 +1740,102 @@ export default function App() {
     if (!window.confirm(count > 0 ? `${count} student(s) are in "${name}". Remove the class anyway?` : `Remove class "${name}"?`)) return;
     try { await setDoc(doc(db, "settings", "classes"), { list: classes.filter((c) => c !== name) }); } catch {}
   }
+  async function saveCategoryDoc(list, meta) {
+    await setDoc(doc(db, "settings", "bookCategories"), { list, meta: meta || {} });
+  }
+
   async function addCategory(e) {
-    e.preventDefault(); const name = newCategoryName.trim(); if (!name) return;
-    if (categories.some((c) => c.toLowerCase() === name.toLowerCase())) { setNewCategoryName(""); return; }
-    try { await setDoc(doc(db, "settings", "bookCategories"), { list: [...categories, name] }); } catch {}
-    setNewCategoryName("");
+    e.preventDefault();
+    const name = newCategoryName.trim();
+    if (!name) return;
+    if (categories.some((c) => c.toLowerCase() === name.toLowerCase())) {
+      alert("Category already exists.");
+      setNewCategoryName("");
+      return;
+    }
+    try {
+      const nextList = [...categories, name];
+      const nextMeta = { ...categoryMeta, [name]: { label: "", keywords: "" } };
+      await saveCategoryDoc(nextList, nextMeta);
+      setCategories(nextList);
+      setCategoryMeta(nextMeta);
+      setNewCategoryName("");
+    } catch (err) {
+      console.error(err);
+      alert("Couldn't add category.");
+    }
   }
-  function startEditCategory(n) { setEditingCategoryOld(n); setEditCategoryName(n); }
+
+  function startEditCategory(n) {
+    setEditingCategoryOld(n);
+    setEditCategoryName(n);
+    const m = categoryMeta[n] || {};
+    setEditCategoryLabel(m.label || "");
+    setEditCategoryKeywords(m.keywords || "");
+  }
   function cancelEditCategory() { setEditingCategoryOld(null); }
+
   async function saveEditCategory(e) {
-    e.preventDefault(); const oldName = editingCategoryOld, newName = editCategoryName.trim();
-    if (!newName || newName === oldName) { setEditingCategoryOld(null); return; }
-    if (categories.some((c) => c !== oldName && c.toLowerCase() === newName.toLowerCase())) return;
+    e.preventDefault();
+    const oldName = editingCategoryOld;
+    const newName = editCategoryName.trim();
+    if (!newName) return;
+    if (newName !== oldName && categories.some((c) => c !== oldName && c.toLowerCase() === newName.toLowerCase())) {
+      alert("Category code already exists.");
+      return;
+    }
     try {
-      await setDoc(doc(db, "settings", "bookCategories"), { list: categories.map((c) => (c === oldName ? newName : c)) });
-      const q = query(collection(db, "books"), where("category", "==", oldName));
-      const snap = await getDocs(q);
-      for (const d of snap.docs) { try { await updateDoc(doc(db, "books", d.id), { category: newName }); } catch {} }
-    } catch {}
-    setEditingCategoryOld(null);
+      const nextList = categories.map((c) => (c === oldName ? newName : c));
+      const nextMeta = { ...categoryMeta };
+      const entry = { label: editCategoryLabel.trim(), keywords: editCategoryKeywords.trim() };
+      if (newName !== oldName) {
+        delete nextMeta[oldName];
+        nextMeta[newName] = entry;
+        const q = query(collection(db, "books"), where("category", "==", oldName));
+        const snap = await getDocs(q);
+        for (const d of snap.docs) {
+          try { await updateDoc(doc(db, "books", d.id), { category: newName }); } catch {}
+        }
+      } else {
+        nextMeta[newName] = entry;
+      }
+      await saveCategoryDoc(nextList, nextMeta);
+      setCategories(nextList);
+      setCategoryMeta(nextMeta);
+      setEditingCategoryOld(null);
+    } catch (err) {
+      console.error(err);
+      alert("Couldn't save category.");
+    }
   }
+
   async function deleteCategory(name) {
-    const count = books.filter((b) => b.category === name).length;
-    if (!window.confirm(count > 0 ? `${count} book(s) are in "${name}". Remove the category anyway?` : `Remove category "${name}"?`)) return;
+    const inCategory = books.filter((b) => (b.category || "") === name);
+    const count = inCategory.length;
+    if (count > 0) {
+      if (!window.confirm(`Delete section "${name}" AND all ${count} book(s)? This cannot be undone.`)) return;
+    } else {
+      if (!window.confirm(`Remove empty category "${name}"?`)) return;
+    }
     try {
-      await setDoc(doc(db, "settings", "bookCategories"), { list: categories.filter((c) => c !== name) });
-      const q = query(collection(db, "books"), where("category", "==", name));
-      const snap = await getDocs(q);
-      for (const d of snap.docs) { try { await updateDoc(doc(db, "books", d.id), { category: "" }); } catch {} }
-    } catch {}
+      if (count > 0) {
+        for (let i = 0; i < inCategory.length; i += 400) {
+          const chunk = inCategory.slice(i, i + 400);
+          const batch = writeBatch(db);
+          chunk.forEach((b) => batch.delete(doc(db, "books", b.id)));
+          await batch.commit();
+        }
+      }
+      const nextList = categories.filter((c) => c !== name);
+      const nextMeta = { ...categoryMeta };
+      delete nextMeta[name];
+      await saveCategoryDoc(nextList, nextMeta);
+      setCategories(nextList);
+      setCategoryMeta(nextMeta);
+    } catch (err) {
+      console.error(err);
+      alert("Couldn't delete category.");
+    }
   }
 
   async function addBook(e) {
@@ -3275,16 +3380,31 @@ export default function App() {
 
           {sheet === "bookCategories" && (
             <Modal title="Book Categories" onClose={() => setSheet(null)} wide>
+              <p style={{ fontSize: ".8rem", color: "var(--text-soft)", margin: "0 0 .85rem", lineHeight: 1.45 }}>
+                Short <b>code</b> (LN, HP…) stays for QR &amp; staff. Add a <b>full section name</b> so the student sidebar shows e.g. <b>LN · നോവൽ</b>.
+              </p>
               <form onSubmit={addCategory} style={{ display: "flex", gap: ".5rem", alignItems: "flex-end", marginBottom: "1rem" }}>
-                <div style={{ flex: 1 }}><label>New category name</label><input type="text" value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} placeholder="e.g. Fiqh" /></div>
+                <div style={{ flex: 1 }}><label>New category code</label><input type="text" value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} placeholder="e.g. LN" /></div>
                 <button type="submit" className="btn"><Plus size={16} /> Add</button>
               </form>
               <div className="row-list">
                 {categories.map((c) => {
                   const count = books.filter((b) => b.category === c).length;
+                  const meta = categoryMeta[c] || {};
                   return editingCategoryOld === c ? (
                     <form key={c} onSubmit={saveEditCategory} className="row-card" style={{ flexDirection: "column", alignItems: "stretch", gap: ".5rem" }}>
-                      <input type="text" value={editCategoryName} onChange={(e) => setEditCategoryName(e.target.value)} required />
+                      <div>
+                        <label style={{ fontSize: ".72rem" }}>Code</label>
+                        <input type="text" value={editCategoryName} onChange={(e) => setEditCategoryName(e.target.value)} required />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: ".72rem" }}>Section name (shown in student catalog)</label>
+                        <input type="text" value={editCategoryLabel} onChange={(e) => setEditCategoryLabel(e.target.value)} placeholder="e.g. നോവൽ / Novels" />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: ".72rem" }}>Keywords (search, optional)</label>
+                        <input type="text" value={editCategoryKeywords} onChange={(e) => setEditCategoryKeywords(e.target.value)} placeholder="novel, fiction, നോവൽ" />
+                      </div>
                       <div style={{ display: "flex", gap: ".5rem" }}>
                         <button type="submit" className="btn" style={{ flex: 1, justifyContent: "center" }}><Check size={14} /> Save</button>
                         <button type="button" className="btn secondary" style={{ flex: 1, justifyContent: "center" }} onClick={cancelEditCategory}><X size={14} /> Cancel</button>
@@ -3292,9 +3412,12 @@ export default function App() {
                     </form>
                   ) : (
                     <div key={c} className="row-card">
-                      <div><div className="title">{c}</div><div className="meta">{count} book{count === 1 ? "" : "s"}</div></div>
-                      <div style={{ display: "flex", gap: ".4rem" }}>
-                        <button className="btn secondary" onClick={() => startEditCategory(c)} aria-label="Rename category"><Pencil size={13} /></button>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="title">{c}{meta.label ? ` · ${meta.label}` : ""}</div>
+                        <div className="meta">{count} book{count === 1 ? "" : "s"}{meta.keywords ? ` · ${meta.keywords}` : ""}</div>
+                      </div>
+                      <div style={{ display: "flex", gap: ".4rem", flexShrink: 0 }}>
+                        <button className="btn secondary" onClick={() => startEditCategory(c)} aria-label="Edit category"><Pencil size={13} /></button>
                         <button className="btn secondary" onClick={() => deleteCategory(c)} aria-label="Remove category"><Trash2 size={13} /></button>
                       </div>
                     </div>
