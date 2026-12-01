@@ -1519,6 +1519,10 @@ export default function App() {
   const [bulkClass, setBulkClass] = useState("CLASS-1");
   const [bulkBooksText, setBulkBooksText] = useState("");
   const [bulkBookCategory, setBulkBookCategory] = useState("");
+  const [bulkCoverCategory, setBulkCoverCategory] = useState("");
+  const [bulkCoverText, setBulkCoverText] = useState("");
+  const [bulkCoverBusy, setBulkCoverBusy] = useState(false);
+  const [bulkCoverMsg, setBulkCoverMsg] = useState("");
   const [bulkNames, setBulkNames] = useState("");
   const [bulkStartRoll, setBulkStartRoll] = useState("");
   const [studentListQuery, setStudentListQuery] = useState("");
@@ -1970,6 +1974,99 @@ export default function App() {
     }
     setBulkBooksText("");
   }
+
+  /** Assign cover URLs to books in a category in code order (SH1, SH2, …). */
+  async function applyBulkCovers(e) {
+    e.preventDefault();
+    setBulkCoverMsg("");
+    const cat = (bulkCoverCategory || "").trim();
+    if (!cat) {
+      setBulkCoverMsg("Pick a category first.");
+      return;
+    }
+    const lines = bulkCoverText
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith("#"));
+    if (lines.length === 0) {
+      setBulkCoverMsg("Paste at least one image URL (one per line).");
+      return;
+    }
+
+    // Support: pure URL lines OR "CODE, https://..." lines
+    const pureUrls = [];
+    const byCode = {};
+    for (const line of lines) {
+      if (/^https?:\/\//i.test(line)) {
+        pureUrls.push(line);
+        continue;
+      }
+      const comma = line.indexOf(",");
+      if (comma > 0) {
+        const code = stripSpaces(line.slice(0, comma));
+        const url = line.slice(comma + 1).trim();
+        if (code && /^https?:\/\//i.test(url)) byCode[normCode(code)] = url;
+      }
+    }
+
+    const inCat = books
+      .filter((b) => (b.category || "") === cat)
+      .sort((a, b) =>
+        String(a.code || "").localeCompare(String(b.code || ""), undefined, {
+          numeric: true,
+          sensitivity: "base",
+        })
+      );
+
+    if (inCat.length === 0) {
+      setBulkCoverMsg(`No books found in category "${cat}".`);
+      return;
+    }
+
+    setBulkCoverBusy(true);
+    let updated = 0;
+    let skipped = 0;
+    try {
+      if (Object.keys(byCode).length > 0) {
+        for (const b of inCat) {
+          const url = byCode[normCode(b.code)];
+          if (!url) { skipped++; continue; }
+          try {
+            await updateDoc(doc(db, "books", b.id), { coverUrl: url });
+            updated++;
+          } catch {
+            skipped++;
+          }
+        }
+      } else {
+        const n = Math.min(pureUrls.length, inCat.length);
+        for (let i = 0; i < n; i++) {
+          try {
+            await updateDoc(doc(db, "books", inCat[i].id), { coverUrl: pureUrls[i] });
+            updated++;
+          } catch {
+            skipped++;
+          }
+        }
+        if (pureUrls.length < inCat.length) {
+          skipped += inCat.length - pureUrls.length;
+        }
+      }
+      setBulkCoverMsg(
+        `✅ Updated ${updated} cover(s) in "${cat}"` +
+          (skipped ? ` · ${skipped} skipped` : "") +
+          (pureUrls.length > inCat.length
+            ? ` · ${pureUrls.length - inCat.length} extra URL(s) unused`
+            : "")
+      );
+      if (updated > 0) setBulkCoverText("");
+    } catch (err) {
+      console.error(err);
+      setBulkCoverMsg("Couldn't update covers. Try again.");
+    }
+    setBulkCoverBusy(false);
+  }
+
   async function issueBook() {
     if (!selectedStudentId || !selectedBook || selectedBook.availableCopies < 1) return;
     const maxBooks = appSettings.maxBooksPerStudent || 0;
@@ -3513,6 +3610,60 @@ export default function App() {
                     <textarea rows={6} value={bulkBooksText} onChange={(e) => setBulkBooksText(e.target.value)} placeholder={"SH21, ദേശഭക്തി, എ ബി സി, 2\nHW50, ഒരു കഥ, എക്സ് വൈ ഇസഡ്"} style={{ resize: "vertical" }} />
                   </div>
                   <button type="submit" className="btn full secondary"><Plus size={16} /> Add All Books</button>
+                </form>
+              </div>
+
+              <div style={{ borderTop: "1px solid #EEE", marginTop: "1.1rem", paddingTop: ".9rem" }}>
+                <h2 style={{ fontFamily: "'Playfair Display', 'Noto Serif Malayalam', serif", fontSize: ".98rem", color: "var(--navy)", marginBottom: ".5rem" }}>
+                  Bulk cover images (by category)
+                </h2>
+                <p style={{ fontSize: ".78rem", color: "var(--text-soft)", marginBottom: ".6rem", lineHeight: 1.45 }}>
+                  1) Choose a section. 2) Paste image links <b>in book-code order</b> (SH1, SH2, SH3…).
+                  First URL → first book, second → second, and so on.
+                  Or use <code>CODE, https://...</code> per line to match by code.
+                  Student catalog is unchanged — covers update live from Firestore.
+                </p>
+                <form onSubmit={applyBulkCovers}>
+                  <div className="field">
+                    <label>Category / section</label>
+                    <select value={bulkCoverCategory} onChange={(e) => setBulkCoverCategory(e.target.value)} required>
+                      <option value="">Select category…</option>
+                      {categories.map((c) => {
+                        const n = books.filter((b) => (b.category || "") === c).length;
+                        return <option key={c} value={c}>{c} ({n} books)</option>;
+                      })}
+                    </select>
+                  </div>
+                  {bulkCoverCategory && (
+                    <p style={{ fontSize: ".75rem", color: "var(--text-soft)", margin: "0 0 .5rem" }}>
+                      Order preview:{" "}
+                      {books
+                        .filter((b) => (b.category || "") === bulkCoverCategory)
+                        .sort((a, b) => String(a.code || "").localeCompare(String(b.code || ""), undefined, { numeric: true, sensitivity: "base" }))
+                        .slice(0, 12)
+                        .map((b) => b.code)
+                        .join(", ")}
+                      {books.filter((b) => (b.category || "") === bulkCoverCategory).length > 12 ? "…" : ""}
+                    </p>
+                  )}
+                  <div className="field">
+                    <label>Cover URLs — one per line</label>
+                    <textarea
+                      rows={7}
+                      value={bulkCoverText}
+                      onChange={(e) => setBulkCoverText(e.target.value)}
+                      placeholder={"https://example.com/cover-sh1.jpg\nhttps://example.com/cover-sh2.jpg\n\n# or:\nSH1, https://example.com/cover-sh1.jpg"}
+                      style={{ resize: "vertical", fontFamily: "ui-monospace, monospace", fontSize: ".82rem" }}
+                    />
+                  </div>
+                  {bulkCoverMsg && (
+                    <div style={{ fontSize: ".84rem", fontWeight: 700, marginBottom: ".5rem", color: bulkCoverMsg.startsWith("✅") ? "#1F8A5E" : "var(--danger)" }}>
+                      {bulkCoverMsg}
+                    </div>
+                  )}
+                  <button type="submit" className="btn full" disabled={bulkCoverBusy}>
+                    <Save size={16} /> {bulkCoverBusy ? "Updating covers…" : "Apply covers to category"}
+                  </button>
                 </form>
               </div>
             </Modal>
