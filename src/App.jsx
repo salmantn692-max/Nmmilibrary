@@ -1496,6 +1496,7 @@ export default function App() {
   const [lastPromotion, setLastPromotion] = useState(null);
   const [printMode, setPrintMode] = useState("students");
   const [printClass, setPrintClass] = useState("ALL");
+  const [printListCategory, setPrintListCategory] = useState("ALL");
 
   const [bookQuery, setBookQuery] = useState("");
   const [selectedBook, setSelectedBook] = useState(null);
@@ -1519,10 +1520,6 @@ export default function App() {
   const [bulkClass, setBulkClass] = useState("CLASS-1");
   const [bulkBooksText, setBulkBooksText] = useState("");
   const [bulkBookCategory, setBulkBookCategory] = useState("");
-  const [bulkCoverCategory, setBulkCoverCategory] = useState("");
-  const [bulkCoverText, setBulkCoverText] = useState("");
-  const [bulkCoverBusy, setBulkCoverBusy] = useState(false);
-  const [bulkCoverMsg, setBulkCoverMsg] = useState("");
   const [bulkNames, setBulkNames] = useState("");
   const [bulkStartRoll, setBulkStartRoll] = useState("");
   const [studentListQuery, setStudentListQuery] = useState("");
@@ -1974,99 +1971,6 @@ export default function App() {
     }
     setBulkBooksText("");
   }
-
-  /** Assign cover URLs to books in a category in code order (SH1, SH2, …). */
-  async function applyBulkCovers(e) {
-    e.preventDefault();
-    setBulkCoverMsg("");
-    const cat = (bulkCoverCategory || "").trim();
-    if (!cat) {
-      setBulkCoverMsg("Pick a category first.");
-      return;
-    }
-    const lines = bulkCoverText
-      .split("\n")
-      .map((l) => l.trim())
-      .filter((l) => l && !l.startsWith("#"));
-    if (lines.length === 0) {
-      setBulkCoverMsg("Paste at least one image URL (one per line).");
-      return;
-    }
-
-    // Support: pure URL lines OR "CODE, https://..." lines
-    const pureUrls = [];
-    const byCode = {};
-    for (const line of lines) {
-      if (/^https?:\/\//i.test(line)) {
-        pureUrls.push(line);
-        continue;
-      }
-      const comma = line.indexOf(",");
-      if (comma > 0) {
-        const code = stripSpaces(line.slice(0, comma));
-        const url = line.slice(comma + 1).trim();
-        if (code && /^https?:\/\//i.test(url)) byCode[normCode(code)] = url;
-      }
-    }
-
-    const inCat = books
-      .filter((b) => (b.category || "") === cat)
-      .sort((a, b) =>
-        String(a.code || "").localeCompare(String(b.code || ""), undefined, {
-          numeric: true,
-          sensitivity: "base",
-        })
-      );
-
-    if (inCat.length === 0) {
-      setBulkCoverMsg(`No books found in category "${cat}".`);
-      return;
-    }
-
-    setBulkCoverBusy(true);
-    let updated = 0;
-    let skipped = 0;
-    try {
-      if (Object.keys(byCode).length > 0) {
-        for (const b of inCat) {
-          const url = byCode[normCode(b.code)];
-          if (!url) { skipped++; continue; }
-          try {
-            await updateDoc(doc(db, "books", b.id), { coverUrl: url });
-            updated++;
-          } catch {
-            skipped++;
-          }
-        }
-      } else {
-        const n = Math.min(pureUrls.length, inCat.length);
-        for (let i = 0; i < n; i++) {
-          try {
-            await updateDoc(doc(db, "books", inCat[i].id), { coverUrl: pureUrls[i] });
-            updated++;
-          } catch {
-            skipped++;
-          }
-        }
-        if (pureUrls.length < inCat.length) {
-          skipped += inCat.length - pureUrls.length;
-        }
-      }
-      setBulkCoverMsg(
-        `✅ Updated ${updated} cover(s) in "${cat}"` +
-          (skipped ? ` · ${skipped} skipped` : "") +
-          (pureUrls.length > inCat.length
-            ? ` · ${pureUrls.length - inCat.length} extra URL(s) unused`
-            : "")
-      );
-      if (updated > 0) setBulkCoverText("");
-    } catch (err) {
-      console.error(err);
-      setBulkCoverMsg("Couldn't update covers. Try again.");
-    }
-    setBulkCoverBusy(false);
-  }
-
   async function issueBook() {
     if (!selectedStudentId || !selectedBook || selectedBook.availableCopies < 1) return;
     const maxBooks = appSettings.maxBooksPerStudent || 0;
@@ -2782,8 +2686,69 @@ export default function App() {
     white-space: nowrap !important;
   }
 
-  /* Student ID cards: 4 columns */
-  .print-area:not(.books-print) { 
+  /* A4 book catalogue list (no QR) */
+  .print-area.catalog-list-print {
+    display: block !important;
+    width: 100% !important;
+  }
+  .catalog-list-print .cl-doc-head {
+    text-align: center;
+    margin-bottom: 4mm;
+  }
+  .catalog-list-print .cl-doc-head h1 {
+    font-size: 14pt !important;
+    margin: 0 0 1mm 0 !important;
+    color: #000 !important;
+  }
+  .catalog-list-print .cl-doc-head .sub {
+    font-size: 9pt !important;
+    color: #333 !important;
+  }
+  .catalog-list-print .cl-section {
+    page-break-inside: avoid;
+    margin-bottom: 5mm;
+  }
+  .catalog-list-print .cl-section-title {
+    font-size: 11pt !important;
+    font-weight: 700 !important;
+    margin: 0 0 2mm 0 !important;
+    padding-bottom: 1mm !important;
+    border-bottom: 0.6pt solid #000 !important;
+    color: #000 !important;
+  }
+  .catalog-list-print table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 9pt !important;
+    color: #000 !important;
+  }
+  .catalog-list-print th,
+  .catalog-list-print td {
+    border: 0.4pt solid #444 !important;
+    padding: 1.5mm 2mm !important;
+    text-align: left !important;
+    vertical-align: top !important;
+  }
+  .catalog-list-print th {
+    background: #eee !important;
+    font-weight: 700 !important;
+  }
+  .catalog-list-print td.num,
+  .catalog-list-print th.num {
+    width: 10mm !important;
+    text-align: center !important;
+  }
+  .catalog-list-print td.code,
+  .catalog-list-print th.code {
+    width: 22mm !important;
+    font-family: ui-monospace, monospace !important;
+  }
+  .catalog-list-print tr {
+    page-break-inside: avoid;
+  }
+
+  /* Student ID cards: 4 columns — exclude catalog list */
+  .print-area:not(.books-print):not(.catalog-list-print) { 
     display: grid !important;
     grid-template-columns: repeat(4, 1fr) !important;
     gap: 2mm !important;
@@ -2926,6 +2891,7 @@ export default function App() {
                 <Award size={18} /> Certificate
               </button>
               <button onClick={() => setSheet("printCards")}><Printer size={18} /> Print QR Labels</button>
+              <button onClick={() => { setPrintListCategory("ALL"); setSheet("printBookList"); }}><FileDown size={18} /> Print Book List</button>
               <button onClick={() => { setSettingsDraft(appSettings); setSettingsSavedMsg(""); setSettingsTab("library"); setSheet("settings"); }}>
                 <Settings size={18} /> Settings
               </button>
@@ -3082,6 +3048,7 @@ export default function App() {
                   <Award size={18} /> Monthly Certificate
                 </button>
                 <button className="menu-row" onClick={() => setSheet("printCards")}><Printer size={18} /> Print QR Labels</button>
+                <button className="menu-row" onClick={() => { setPrintListCategory("ALL"); setSheet("printBookList"); }}><FileDown size={18} /> Print Book List</button>
                 <button className="menu-row" onClick={() => { setSettingsDraft(appSettings); setSettingsSavedMsg(""); setSettingsTab("library"); setSheet("settings"); }}>
                   <Settings size={18} /> Settings
                 </button>
@@ -3272,6 +3239,85 @@ export default function App() {
             </Modal>
           )}
 
+
+
+          {sheet === "printBookList" && (() => {
+            const listBooks = (printListCategory === "ALL"
+              ? [...books]
+              : books.filter((b) => (b.category || "") === printListCategory)
+            ).sort((a, b) => {
+              const ca = (a.category || "").localeCompare(b.category || "", undefined, { sensitivity: "base" });
+              if (ca !== 0) return ca;
+              return String(a.code || "").localeCompare(String(b.code || ""), undefined, { numeric: true, sensitivity: "base" });
+            });
+            const groups = [];
+            let current = null;
+            for (const b of listBooks) {
+              const cat = b.category || UNCATEGORIZED;
+              if (!current || current.cat !== cat) {
+                current = { cat, items: [] };
+                groups.push(current);
+              }
+              current.items.push(b);
+            }
+            return (
+              <Modal title="Print Book List (A4)" onClose={() => setSheet(null)} wide>
+                <div className="no-print">
+                  <div className="field">
+                    <label>Category / section</label>
+                    <select value={printListCategory} onChange={(e) => setPrintListCategory(e.target.value)}>
+                      <option value="ALL">All categories ({books.length})</option>
+                      {categories.map((c) => {
+                        const n = books.filter((b) => (b.category || "") === c).length;
+                        return <option key={c} value={c}>{c} ({n})</option>;
+                      })}
+                    </select>
+                  </div>
+                  <p style={{ fontSize: ".78rem", color: "var(--text-soft)", marginBottom: ".8rem" }}>
+                    A4 list: # · Code · Book name · Author. Sorted by section, then code (SH1, SH2…). Use Print → Save as PDF if needed.
+                  </p>
+                  <button className="btn full" onClick={() => { setTimeout(() => window.print(), 400); }}>
+                    <Printer size={16} /> Print / Save as PDF
+                  </button>
+                </div>
+                <div className="print-area catalog-list-print" style={{ marginTop: ".9rem" }}>
+                  <div className="cl-doc-head">
+                    <h1>{appSettings.libraryName || "NMMI ISLAMIC LIBRARY"}</h1>
+                    <div className="sub">Book Catalogue{printListCategory !== "ALL" ? ` · ${printListCategory}` : ""} · {listBooks.length} book{listBooks.length === 1 ? "" : "s"}</div>
+                  </div>
+                  {groups.length === 0 ? (
+                    <div className="empty">No books in this selection.</div>
+                  ) : (
+                    groups.map((g) => (
+                      <div key={g.cat} className="cl-section">
+                        <div className="cl-section-title">{g.cat} ({g.items.length})</div>
+                        <table>
+                          <thead>
+                            <tr>
+                              <th className="num">#</th>
+                              <th className="code">Code</th>
+                              <th>Book name</th>
+                              <th>Author</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {g.items.map((b, i) => (
+                              <tr key={b.id}>
+                                <td className="num">{i + 1}</td>
+                                <td className="code">{b.code || "—"}</td>
+                                <td>{b.title || "—"}</td>
+                                <td>{b.author || "—"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </Modal>
+            );
+          })()}
 
 {sheet === "issue" && (
             <Modal title="Issue Book" onClose={() => setSheet(null)}>
@@ -3610,60 +3656,6 @@ export default function App() {
                     <textarea rows={6} value={bulkBooksText} onChange={(e) => setBulkBooksText(e.target.value)} placeholder={"SH21, ദേശഭക്തി, എ ബി സി, 2\nHW50, ഒരു കഥ, എക്സ് വൈ ഇസഡ്"} style={{ resize: "vertical" }} />
                   </div>
                   <button type="submit" className="btn full secondary"><Plus size={16} /> Add All Books</button>
-                </form>
-              </div>
-
-              <div style={{ borderTop: "1px solid #EEE", marginTop: "1.1rem", paddingTop: ".9rem" }}>
-                <h2 style={{ fontFamily: "'Playfair Display', 'Noto Serif Malayalam', serif", fontSize: ".98rem", color: "var(--navy)", marginBottom: ".5rem" }}>
-                  Bulk cover images (by category)
-                </h2>
-                <p style={{ fontSize: ".78rem", color: "var(--text-soft)", marginBottom: ".6rem", lineHeight: 1.45 }}>
-                  1) Choose a section. 2) Paste image links <b>in book-code order</b> (SH1, SH2, SH3…).
-                  First URL → first book, second → second, and so on.
-                  Or use <code>CODE, https://...</code> per line to match by code.
-                  Student catalog is unchanged — covers update live from Firestore.
-                </p>
-                <form onSubmit={applyBulkCovers}>
-                  <div className="field">
-                    <label>Category / section</label>
-                    <select value={bulkCoverCategory} onChange={(e) => setBulkCoverCategory(e.target.value)} required>
-                      <option value="">Select category…</option>
-                      {categories.map((c) => {
-                        const n = books.filter((b) => (b.category || "") === c).length;
-                        return <option key={c} value={c}>{c} ({n} books)</option>;
-                      })}
-                    </select>
-                  </div>
-                  {bulkCoverCategory && (
-                    <p style={{ fontSize: ".75rem", color: "var(--text-soft)", margin: "0 0 .5rem" }}>
-                      Order preview:{" "}
-                      {books
-                        .filter((b) => (b.category || "") === bulkCoverCategory)
-                        .sort((a, b) => String(a.code || "").localeCompare(String(b.code || ""), undefined, { numeric: true, sensitivity: "base" }))
-                        .slice(0, 12)
-                        .map((b) => b.code)
-                        .join(", ")}
-                      {books.filter((b) => (b.category || "") === bulkCoverCategory).length > 12 ? "…" : ""}
-                    </p>
-                  )}
-                  <div className="field">
-                    <label>Cover URLs — one per line</label>
-                    <textarea
-                      rows={7}
-                      value={bulkCoverText}
-                      onChange={(e) => setBulkCoverText(e.target.value)}
-                      placeholder={"https://example.com/cover-sh1.jpg\nhttps://example.com/cover-sh2.jpg\n\n# or:\nSH1, https://example.com/cover-sh1.jpg"}
-                      style={{ resize: "vertical", fontFamily: "ui-monospace, monospace", fontSize: ".82rem" }}
-                    />
-                  </div>
-                  {bulkCoverMsg && (
-                    <div style={{ fontSize: ".84rem", fontWeight: 700, marginBottom: ".5rem", color: bulkCoverMsg.startsWith("✅") ? "#1F8A5E" : "var(--danger)" }}>
-                      {bulkCoverMsg}
-                    </div>
-                  )}
-                  <button type="submit" className="btn full" disabled={bulkCoverBusy}>
-                    <Save size={16} /> {bulkCoverBusy ? "Updating covers…" : "Apply covers to category"}
-                  </button>
                 </form>
               </div>
             </Modal>
