@@ -1496,7 +1496,6 @@ export default function App() {
   const [lastPromotion, setLastPromotion] = useState(null);
   const [printMode, setPrintMode] = useState("students");
   const [printClass, setPrintClass] = useState("ALL");
-  const [printListCategory, setPrintListCategory] = useState("ALL");
 
   const [bookQuery, setBookQuery] = useState("");
   const [selectedBook, setSelectedBook] = useState(null);
@@ -2621,9 +2620,29 @@ export default function App() {
         @media (min-width:1440px) { .student-list { grid-template-columns:repeat(auto-fill,minmax(360px,1fr)); } }
 
         @media print {
-  /* UI എലമെന്റുകൾ മറയ്ക്കൽ */
-  .no-print, .sidebar, .top-fixed, .bottom-bar, .modal-head {
+  /* Hide ALL staff UI except the print-area inside the open modal */
+  .no-print,
+  .sidebar,
+  .top-fixed,
+  .bottom-bar,
+  .modal-head,
+  .student-list,
+  .class-row,
+  .book-hint,
+  .search-results,
+  .search-wrap,
+  .header,
+  .brand,
+  .desktop-title,
+  .desktop-actions,
+  .class-chip,
+  .student-row,
+  .empty {
     display: none !important;
+  }
+  /* empty may appear inside print-area — restore there */
+  .print-area .empty {
+    display: block !important;
   }
   .modal-backdrop {
     position: static !important; display: block !important; background: transparent !important;
@@ -2686,68 +2705,44 @@ export default function App() {
     white-space: nowrap !important;
   }
 
-  /* A4 book catalogue list (no QR) */
+  /* Student ID cards: 4 columns */
+  /* A4 book catalogue list */
   .print-area.catalog-list-print {
     display: block !important;
     width: 100% !important;
   }
-  .catalog-list-print .cl-doc-head {
-    text-align: center;
-    margin-bottom: 4mm;
-  }
+  .catalog-list-print .cl-doc-head { text-align: center; margin-bottom: 4mm; }
   .catalog-list-print .cl-doc-head h1 {
-    font-size: 14pt !important;
-    margin: 0 0 1mm 0 !important;
-    color: #000 !important;
+    font-size: 14pt !important; margin: 0 0 1mm 0 !important; color: #000 !important;
   }
   .catalog-list-print .cl-doc-head .sub {
-    font-size: 9pt !important;
-    color: #333 !important;
+    font-size: 9pt !important; color: #333 !important;
   }
-  .catalog-list-print .cl-section {
-    page-break-inside: avoid;
-    margin-bottom: 5mm;
-  }
+  .catalog-list-print .cl-section { page-break-inside: avoid; margin-bottom: 5mm; }
   .catalog-list-print .cl-section-title {
-    font-size: 11pt !important;
-    font-weight: 700 !important;
-    margin: 0 0 2mm 0 !important;
-    padding-bottom: 1mm !important;
-    border-bottom: 0.6pt solid #000 !important;
-    color: #000 !important;
+    font-size: 11pt !important; font-weight: 700 !important;
+    margin: 0 0 2mm 0 !important; padding-bottom: 1mm !important;
+    border-bottom: 0.6pt solid #000 !important; color: #000 !important;
   }
   .catalog-list-print table {
-    width: 100% !important;
-    border-collapse: collapse !important;
-    font-size: 9pt !important;
-    color: #000 !important;
+    width: 100% !important; border-collapse: collapse !important;
+    font-size: 9pt !important; color: #000 !important;
   }
   .catalog-list-print th,
   .catalog-list-print td {
-    border: 0.4pt solid #444 !important;
-    padding: 1.5mm 2mm !important;
-    text-align: left !important;
-    vertical-align: top !important;
+    border: 0.4pt solid #444 !important; padding: 1.5mm 2mm !important;
+    text-align: left !important; vertical-align: top !important;
   }
-  .catalog-list-print th {
-    background: #eee !important;
-    font-weight: 700 !important;
+  .catalog-list-print th { background: #eee !important; font-weight: 700 !important; }
+  .catalog-list-print td.num, .catalog-list-print th.num {
+    width: 10mm !important; text-align: center !important;
   }
-  .catalog-list-print td.num,
-  .catalog-list-print th.num {
-    width: 10mm !important;
-    text-align: center !important;
+  .catalog-list-print td.code, .catalog-list-print th.code {
+    width: 22mm !important; font-family: ui-monospace, monospace !important;
   }
-  .catalog-list-print td.code,
-  .catalog-list-print th.code {
-    width: 22mm !important;
-    font-family: ui-monospace, monospace !important;
-  }
-  .catalog-list-print tr {
-    page-break-inside: avoid;
-  }
+  .catalog-list-print tr { page-break-inside: avoid; }
 
-  /* Student ID cards: 4 columns — exclude catalog list */
+  /* Student QR cards: 4 columns — not book QR, not list */
   .print-area:not(.books-print):not(.catalog-list-print) { 
     display: grid !important;
     grid-template-columns: repeat(4, 1fr) !important;
@@ -2787,6 +2782,36 @@ export default function App() {
     width: 100% !important; 
     max-width: 110px !important; 
     height: auto !important; 
+  }
+
+  /* Nuclear: only print-area content is visible on paper */
+  body * {
+    visibility: hidden !important;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible !important;
+  }
+  .print-area {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+  }
+  /* Keep modal chrome from taking space */
+  .modal-backdrop,
+  .modal-panel,
+  .modal-body {
+    visibility: visible !important;
+  }
+  .modal-backdrop *,
+  .modal-panel *,
+  .modal-body * {
+    visibility: hidden !important;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible !important;
   }
 }
         /* ---- Dark mode ---- */
@@ -2891,7 +2916,6 @@ export default function App() {
                 <Award size={18} /> Certificate
               </button>
               <button onClick={() => setSheet("printCards")}><Printer size={18} /> Print QR Labels</button>
-              <button onClick={() => { setPrintListCategory("ALL"); setSheet("printBookList"); }}><FileDown size={18} /> Print Book List</button>
               <button onClick={() => { setSettingsDraft(appSettings); setSettingsSavedMsg(""); setSettingsTab("library"); setSheet("settings"); }}>
                 <Settings size={18} /> Settings
               </button>
@@ -3048,7 +3072,6 @@ export default function App() {
                   <Award size={18} /> Monthly Certificate
                 </button>
                 <button className="menu-row" onClick={() => setSheet("printCards")}><Printer size={18} /> Print QR Labels</button>
-                <button className="menu-row" onClick={() => { setPrintListCategory("ALL"); setSheet("printBookList"); }}><FileDown size={18} /> Print Book List</button>
                 <button className="menu-row" onClick={() => { setSettingsDraft(appSettings); setSettingsSavedMsg(""); setSettingsTab("library"); setSheet("settings"); }}>
                   <Settings size={18} /> Settings
                 </button>
@@ -3239,85 +3262,6 @@ export default function App() {
             </Modal>
           )}
 
-
-
-          {sheet === "printBookList" && (() => {
-            const listBooks = (printListCategory === "ALL"
-              ? [...books]
-              : books.filter((b) => (b.category || "") === printListCategory)
-            ).sort((a, b) => {
-              const ca = (a.category || "").localeCompare(b.category || "", undefined, { sensitivity: "base" });
-              if (ca !== 0) return ca;
-              return String(a.code || "").localeCompare(String(b.code || ""), undefined, { numeric: true, sensitivity: "base" });
-            });
-            const groups = [];
-            let current = null;
-            for (const b of listBooks) {
-              const cat = b.category || UNCATEGORIZED;
-              if (!current || current.cat !== cat) {
-                current = { cat, items: [] };
-                groups.push(current);
-              }
-              current.items.push(b);
-            }
-            return (
-              <Modal title="Print Book List (A4)" onClose={() => setSheet(null)} wide>
-                <div className="no-print">
-                  <div className="field">
-                    <label>Category / section</label>
-                    <select value={printListCategory} onChange={(e) => setPrintListCategory(e.target.value)}>
-                      <option value="ALL">All categories ({books.length})</option>
-                      {categories.map((c) => {
-                        const n = books.filter((b) => (b.category || "") === c).length;
-                        return <option key={c} value={c}>{c} ({n})</option>;
-                      })}
-                    </select>
-                  </div>
-                  <p style={{ fontSize: ".78rem", color: "var(--text-soft)", marginBottom: ".8rem" }}>
-                    A4 list: # · Code · Book name · Author. Sorted by section, then code (SH1, SH2…). Use Print → Save as PDF if needed.
-                  </p>
-                  <button className="btn full" onClick={() => { setTimeout(() => window.print(), 400); }}>
-                    <Printer size={16} /> Print / Save as PDF
-                  </button>
-                </div>
-                <div className="print-area catalog-list-print" style={{ marginTop: ".9rem" }}>
-                  <div className="cl-doc-head">
-                    <h1>{appSettings.libraryName || "NMMI ISLAMIC LIBRARY"}</h1>
-                    <div className="sub">Book Catalogue{printListCategory !== "ALL" ? ` · ${printListCategory}` : ""} · {listBooks.length} book{listBooks.length === 1 ? "" : "s"}</div>
-                  </div>
-                  {groups.length === 0 ? (
-                    <div className="empty">No books in this selection.</div>
-                  ) : (
-                    groups.map((g) => (
-                      <div key={g.cat} className="cl-section">
-                        <div className="cl-section-title">{g.cat} ({g.items.length})</div>
-                        <table>
-                          <thead>
-                            <tr>
-                              <th className="num">#</th>
-                              <th className="code">Code</th>
-                              <th>Book name</th>
-                              <th>Author</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {g.items.map((b, i) => (
-                              <tr key={b.id}>
-                                <td className="num">{i + 1}</td>
-                                <td className="code">{b.code || "—"}</td>
-                                <td>{b.title || "—"}</td>
-                                <td>{b.author || "—"}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </Modal>
-            );
-          })()}
 
 {sheet === "issue" && (
             <Modal title="Issue Book" onClose={() => setSheet(null)}>
