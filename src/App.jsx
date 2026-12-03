@@ -38,6 +38,30 @@ const SETTINGS_DEFAULTS = {
   graceDays: 0,
   reminderDaysBefore: 2,
   darkMode: false,
+  catalogFont: "anek",
+};
+
+const CATALOG_FONTS = {
+  anek: {
+    label: "Anek Malayalam",
+    stack: "'Anek Malayalam', 'Noto Sans Malayalam', sans-serif",
+  },
+  manjari: {
+    label: "Manjari",
+    stack: "'Manjari', 'Noto Sans Malayalam', sans-serif",
+  },
+  noto: {
+    label: "Noto Sans Malayalam",
+    stack: "'Noto Sans Malayalam', 'Anek Malayalam', sans-serif",
+  },
+  baloo: {
+    label: "Baloo Chettan 2",
+    stack: "'Baloo Chettan 2', 'Noto Sans Malayalam', sans-serif",
+  },
+  gayathri: {
+    label: "Gayathri",
+    stack: "'Gayathri', 'Noto Sans Malayalam', sans-serif",
+  },
 };
 
 function bookQrValue(code) { return BOOK_QR_PREFIX + stripSpaces(code); }
@@ -460,6 +484,7 @@ export function PublicCatalog() {
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [settingsCategories, setSettingsCategories] = useState([]);
   const [categoryMeta, setCategoryMeta] = useState({});
+  const [catalogFont, setCatalogFont] = useState("anek");
   const [visibleCount, setVisibleCount] = useState(24);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [listening, setListening] = useState(false);
@@ -487,6 +512,17 @@ export function PublicCatalog() {
     const unsub = onSnapshot(collection(db, "books"),
       (qsnap) => { setBooks(qsnap.docs.map((d) => ({ id: d.id, ...d.data() }))); setLoading(false); },
       () => setLoading(false)
+    );
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    const unsub = onSnapshot(doc(db, "settings", "app"),
+      (snap) => {
+        const font = snap.exists() ? (snap.data().catalogFont || "anek") : "anek";
+        setCatalogFont(CATALOG_FONTS[font] ? font : "anek");
+      },
+      () => setCatalogFont("anek")
     );
     return unsub;
   }, []);
@@ -745,15 +781,18 @@ export function PublicCatalog() {
     newest: "Newest",
   };
 
+  const fontStack = (CATALOG_FONTS[catalogFont] || CATALOG_FONTS.anek).stack;
+
   return (
-    <div className="pc-app">
+    <div className="pc-app" style={{ ["--catalog-font"]: fontStack, fontFamily: fontStack }}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Anek+Malayalam:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&family=Inter:wght@400;500;600;700&family=Noto+Sans+Malayalam:wght@400;500;600;700&family=Noto+Serif+Malayalam:wght@700;800&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Anek+Malayalam:wght@400;500;600;700;800&family=Manjari:wght@400;700&family=Baloo+Chettan+2:wght@400;500;600;700;800&family=Gayathri:wght@400;700&family=Playfair+Display:wght@700;800&family=Inter:wght@400;500;600;700&family=Noto+Sans+Malayalam:wght@400;500;600;700&family=Noto+Serif+Malayalam:wght@700;800&display=swap');
         
         .pc-app { 
           --navy:#1B4D3E; --maroon:#8B2E3C; --sky:#C9A227; --text:#2B2420; --text-soft:#7A6F5D; 
           --line:#E8DCC0; --row-bg:#FBF2D9; --bg:#FDF8ED; --indigo:#2C6E5C;
-          font-family:'Anek Malayalam', 'Inter', -apple-system, sans-serif;
+          --catalog-font: 'Anek Malayalam', 'Noto Sans Malayalam', sans-serif;
+          font-family: var(--catalog-font);
           min-height:100vh; background:var(--bg); color:var(--text);
           padding-bottom:4rem;
           -webkit-font-smoothing: antialiased;
@@ -796,7 +835,7 @@ export function PublicCatalog() {
         .pc-search { 
           width:100%; font-size:1rem; padding:.75rem 3.2rem .75rem 2.6rem; border:1px solid var(--line); 
           border-radius:999px; background:#fff; color:var(--text); box-shadow:0 2px 8px rgba(0,0,0,0.04); 
-          font-family:'Anek Malayalam', inherit; 
+          font-family:var(--catalog-font), inherit; 
         }
         .pc-search:focus { outline:none; border-color:var(--sky); box-shadow:0 0 0 3px rgba(201,162,39,0.22); }
         .pc-search-icon { position:absolute; left:1.9rem; top:50%; transform:translateY(-42%); color:var(--text-soft); pointer-events:none; }
@@ -845,7 +884,7 @@ export function PublicCatalog() {
         .pc-cat-btn { 
           white-space:nowrap; background:#fff; border:1px solid var(--line); color:var(--text); 
           padding:.38rem .85rem; border-radius:999px; font-size:.8rem; font-weight:600; cursor:pointer; 
-          transition:all .18s; font-family:'Anek Malayalam', inherit; display:inline-flex; align-items:center; gap:.35rem;
+          transition:all .18s; font-family:var(--catalog-font), inherit; display:inline-flex; align-items:center; gap:.35rem;
         }
         .pc-cat-btn .count { font-size:.68rem; opacity:.7; font-weight:700; }
         .pc-cat-btn.active { background:var(--navy); color:#fff; border-color:var(--navy); }
@@ -906,7 +945,7 @@ export function PublicCatalog() {
         .pc-cover-fallback span { font-size:.65rem; font-weight:600; opacity:.85; margin-top:.35rem; max-width:80%; text-align:center; line-height:1.2; }
         
         .pc-card-info { padding:.75rem; display:flex; flex-direction:column; flex:1; }
-        .pc-title { font-family: 'Anek Malayalam', sans-serif; font-weight:700; font-size:.95rem; color:var(--text); line-height:1.35; margin-bottom:.15rem; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+        .pc-title { font-family: var(--catalog-font), sans-serif; font-weight:700; font-size:.95rem; color:var(--text); line-height:1.35; margin-bottom:.15rem; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
         .pc-author { font-size:.78rem; color:var(--text-soft); margin-bottom:.45rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
         
         .pc-badge { font-size:.68rem; font-weight:700; padding:.18rem .4rem; border-radius:4px; display:inline-block; }
@@ -960,7 +999,7 @@ export function PublicCatalog() {
         }
         .pc-action-btn:hover { background:var(--row-bg); }
         .pc-action-btn.on { border-color:var(--sky); background:#FBF2D9; color:var(--navy); }
-        .pc-modal-desc { font-family:'Anek Malayalam', sans-serif; font-size:.98rem; line-height:1.6; color:var(--text); margin-top:.9rem; padding-top:.9rem; border-top:1px solid var(--line); white-space:pre-wrap; }
+        .pc-modal-desc { font-family:var(--catalog-font), sans-serif; font-size:.98rem; line-height:1.6; color:var(--text); margin-top:.9rem; padding-top:.9rem; border-top:1px solid var(--line); white-space:pre-wrap; }
         .pc-result-count { font-size:.8rem; color:var(--text-soft); padding:0 1.1rem .4rem; max-width:920px; margin:0 auto; font-weight:600; }
 
         .pc-header { position: relative; }
@@ -1496,7 +1535,6 @@ export default function App() {
   const [lastPromotion, setLastPromotion] = useState(null);
   const [printMode, setPrintMode] = useState("students");
   const [printClass, setPrintClass] = useState("ALL");
-  const [printListCategory, setPrintListCategory] = useState("ALL");
 
   const [bookQuery, setBookQuery] = useState("");
   const [selectedBook, setSelectedBook] = useState(null);
@@ -2621,11 +2659,10 @@ export default function App() {
         @media (min-width:1440px) { .student-list { grid-template-columns:repeat(auto-fill,minmax(360px,1fr)); } }
 
         @media print {
-  .no-print, .sidebar, .top-fixed, .bottom-bar, .modal-head,
-  .student-list, .class-row, .book-hint, .search-results, .empty {
+  /* UI എലമെന്റുകൾ മറയ്ക്കൽ */
+  .no-print, .sidebar, .top-fixed, .bottom-bar, .modal-head {
     display: none !important;
   }
-  .print-area .empty { display: block !important; }
   .modal-backdrop {
     position: static !important; display: block !important; background: transparent !important;
     padding: 0 !important; margin: 0 !important; animation: none !important; inset: auto !important;
@@ -2687,41 +2724,8 @@ export default function App() {
     white-space: nowrap !important;
   }
 
-  /* A4 book catalogue list */
-  .print-area.catalog-list-print {
-    display: block !important;
-    width: 100% !important;
-  }
-  .catalog-list-print .cl-doc-head { text-align: center; margin-bottom: 4mm; }
-  .catalog-list-print .cl-doc-head h1 {
-    font-size: 14pt !important; margin: 0 0 1mm 0 !important; color: #000 !important;
-  }
-  .catalog-list-print .cl-doc-head .sub { font-size: 9pt !important; color: #333 !important; }
-  .catalog-list-print .cl-section { page-break-inside: avoid; margin-bottom: 5mm; }
-  .catalog-list-print .cl-section-title {
-    font-size: 11pt !important; font-weight: 700 !important;
-    margin: 0 0 2mm 0 !important; padding-bottom: 1mm !important;
-    border-bottom: 0.6pt solid #000 !important; color: #000 !important;
-  }
-  .catalog-list-print table {
-    width: 100% !important; border-collapse: collapse !important;
-    font-size: 9pt !important; color: #000 !important;
-  }
-  .catalog-list-print th, .catalog-list-print td {
-    border: 0.4pt solid #444 !important; padding: 1.5mm 2mm !important;
-    text-align: left !important; vertical-align: top !important;
-  }
-  .catalog-list-print th { background: #eee !important; font-weight: 700 !important; }
-  .catalog-list-print td.num, .catalog-list-print th.num {
-    width: 10mm !important; text-align: center !important;
-  }
-  .catalog-list-print td.code, .catalog-list-print th.code {
-    width: 22mm !important; font-family: ui-monospace, monospace !important;
-  }
-  .catalog-list-print tr { page-break-inside: avoid; }
-
-  /* Student QR cards only */
-  .print-area:not(.books-print):not(.catalog-list-print) { 
+  /* Student ID cards: 4 columns */
+  .print-area:not(.books-print) { 
     display: grid !important;
     grid-template-columns: repeat(4, 1fr) !important;
     gap: 2mm !important;
@@ -2760,17 +2764,6 @@ export default function App() {
     width: 100% !important; 
     max-width: 110px !important; 
     height: auto !important; 
-  }
-
-  /* Only print-area on paper (no student list behind modal) */
-  body * { visibility: hidden !important; }
-  .modal-backdrop, .modal-panel, .modal-body { visibility: visible !important; }
-  .modal-backdrop *, .modal-panel *, .modal-body * { visibility: hidden !important; }
-  .print-area, .print-area * { visibility: visible !important; }
-  .print-area {
-    position: absolute !important;
-    left: 0 !important; top: 0 !important;
-    width: 100% !important;
   }
 }
         /* ---- Dark mode ---- */
@@ -2875,7 +2868,6 @@ export default function App() {
                 <Award size={18} /> Certificate
               </button>
               <button onClick={() => setSheet("printCards")}><Printer size={18} /> Print QR Labels</button>
-              <button onClick={() => { setPrintListCategory("ALL"); setSheet("printBookList"); }}><FileDown size={18} /> Print Book List</button>
               <button onClick={() => { setSettingsDraft(appSettings); setSettingsSavedMsg(""); setSettingsTab("library"); setSheet("settings"); }}>
                 <Settings size={18} /> Settings
               </button>
@@ -3032,7 +3024,6 @@ export default function App() {
                   <Award size={18} /> Monthly Certificate
                 </button>
                 <button className="menu-row" onClick={() => setSheet("printCards")}><Printer size={18} /> Print QR Labels</button>
-                <button className="menu-row" onClick={() => { setPrintListCategory("ALL"); setSheet("printBookList"); }}><FileDown size={18} /> Print Book List</button>
                 <button className="menu-row" onClick={() => { setSettingsDraft(appSettings); setSettingsSavedMsg(""); setSettingsTab("library"); setSheet("settings"); }}>
                   <Settings size={18} /> Settings
                 </button>
@@ -3129,10 +3120,38 @@ export default function App() {
                 {settingsTab === "appearance" && (
                   <div className="settings-section">
                     <h3><Palette size={16} /> Appearance</h3>
-                    <label style={{ display: "flex", alignItems: "center", gap: ".6rem", cursor: "pointer", fontSize: ".92rem", color: "var(--text)", marginBottom: 0 }}>
+                    <label style={{ display: "flex", alignItems: "center", gap: ".6rem", cursor: "pointer", fontSize: ".92rem", color: "var(--text)", marginBottom: "1rem" }}>
                       <input type="checkbox" checked={settingsDraft.darkMode} onChange={(e) => setSettingsDraft({ ...settingsDraft, darkMode: e.target.checked })} style={{ width: "auto", margin: 0 }} />
-                      Dark mode
+                      Dark mode (staff app)
                     </label>
+                    <div className="field">
+                      <label>Student catalog font (Malayalam)</label>
+                      <select
+                        value={settingsDraft.catalogFont || "anek"}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, catalogFont: e.target.value })}
+                      >
+                        {Object.entries(CATALOG_FONTS).map(([key, f]) => (
+                          <option key={key} value={key}>{f.label}</option>
+                        ))}
+                      </select>
+                      <p style={{ fontSize: ".75rem", color: "var(--text-soft)", margin: ".45rem 0 0", lineHeight: 1.4 }}>
+                        Student catalog-ൽ മാത്രം ബാധകം. Save ചെയ്ത ശേഷം catalog refresh ചെയ്യുക.
+                      </p>
+                      <div
+                        style={{
+                          marginTop: ".65rem",
+                          padding: ".75rem .9rem",
+                          borderRadius: 10,
+                          border: "1px solid var(--line)",
+                          background: "var(--row-bg)",
+                          fontFamily: (CATALOG_FONTS[settingsDraft.catalogFont] || CATALOG_FONTS.anek).stack,
+                          fontSize: "1.05rem",
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        മാതൃക: നന്ദിയിൽ മുഹമ്മദ് മുസ്ലിയാർ മെമ്മോറിയൽ ഇസ്‌ലാമിക് ലൈബ്രറി
+                      </div>
+                    </div>
                   </div>
                 )}
 
@@ -3223,85 +3242,6 @@ export default function App() {
             </Modal>
           )}
 
-
-
-          {sheet === "printBookList" && (() => {
-            const listBooks = (printListCategory === "ALL"
-              ? [...books]
-              : books.filter((b) => (b.category || "") === printListCategory)
-            ).sort((a, b) => {
-              const ca = (a.category || "").localeCompare(b.category || "", undefined, { sensitivity: "base" });
-              if (ca !== 0) return ca;
-              return String(a.code || "").localeCompare(String(b.code || ""), undefined, { numeric: true, sensitivity: "base" });
-            });
-            const groups = [];
-            let current = null;
-            for (const b of listBooks) {
-              const cat = b.category || UNCATEGORIZED;
-              if (!current || current.cat !== cat) {
-                current = { cat, items: [] };
-                groups.push(current);
-              }
-              current.items.push(b);
-            }
-            return (
-              <Modal title="Print Book List (A4)" onClose={() => setSheet(null)} wide>
-                <div className="no-print">
-                  <div className="field">
-                    <label>Category / section</label>
-                    <select value={printListCategory} onChange={(e) => setPrintListCategory(e.target.value)}>
-                      <option value="ALL">All categories ({books.length})</option>
-                      {categories.map((c) => {
-                        const n = books.filter((b) => (b.category || "") === c).length;
-                        return <option key={c} value={c}>{c} ({n})</option>;
-                      })}
-                    </select>
-                  </div>
-                  <p style={{ fontSize: ".78rem", color: "var(--text-soft)", marginBottom: ".8rem" }}>
-                    Columns: # · Code · Book name · Author. Sorted by section, then code. Print → Save as PDF for A4.
-                  </p>
-                  <button className="btn full" type="button" onClick={() => { setTimeout(() => window.print(), 400); }}>
-                    <Printer size={16} /> Print / Save as PDF
-                  </button>
-                </div>
-                <div className="print-area catalog-list-print" style={{ marginTop: ".9rem" }}>
-                  <div className="cl-doc-head">
-                    <h1>{appSettings.libraryName || "NMMI ISLAMIC LIBRARY"}</h1>
-                    <div className="sub">Book Catalogue{printListCategory !== "ALL" ? ` · ${printListCategory}` : ""} · {listBooks.length} book{listBooks.length === 1 ? "" : "s"}</div>
-                  </div>
-                  {groups.length === 0 ? (
-                    <div className="empty">No books in this selection.</div>
-                  ) : (
-                    groups.map((g) => (
-                      <div key={g.cat} className="cl-section">
-                        <div className="cl-section-title">{g.cat} ({g.items.length})</div>
-                        <table>
-                          <thead>
-                            <tr>
-                              <th className="num">#</th>
-                              <th className="code">Code</th>
-                              <th>Book name</th>
-                              <th>Author</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {g.items.map((b, i) => (
-                              <tr key={b.id}>
-                                <td className="num">{i + 1}</td>
-                                <td className="code">{b.code || "—"}</td>
-                                <td>{b.title || "—"}</td>
-                                <td>{b.author || "—"}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </Modal>
-            );
-          })()}
 
 {sheet === "issue" && (
             <Modal title="Issue Book" onClose={() => setSheet(null)}>
