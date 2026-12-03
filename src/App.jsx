@@ -763,13 +763,15 @@ export function PublicCatalog() {
         .pc-app button, .pc-app input { font-family: inherit; }
         .pc-app img { max-width: 100%; height: auto; }
         
-        .pc-header { 
-          padding:1.25rem 1.1rem 1rem; text-align:center; border-bottom:3px solid var(--sky); 
-          background:linear-gradient(180deg,#fff 0%,#FDF8ED 100%); position:sticky; top:0; z-index:20; 
-          box-shadow:0 2px 12px rgba(27,77,62,0.08);
-        }
-        .pc-header h1 { font-family:'Anek Malayalam', 'Noto Serif Malayalam', 'Playfair Display', serif; font-weight:800; font-size:1.35rem; color:var(--navy); margin:0; line-height:1.3; }
-        .pc-sub { font-size:.82rem; color:var(--maroon); margin-top:.15rem; font-weight:500; }
+        .pc-header{padding:.7rem 1rem .5rem;background:#fff;position:sticky;top:0;z-index:20;box-shadow:0 1px 0 #eee;}
+        .pc-head-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:.75rem;max-width:920px;margin-left:auto;margin-right:auto;}
+        .pc-brand{display:flex;align-items:center;gap:.5rem;}
+        .pc-logo{width:44px;height:44px;border-radius:50%;background:#5DB731;color:#fff;font-weight:800;font-size:.78rem;display:flex;align-items:center;justify-content:center;object-fit:cover;}
+        .pc-brand-text b{display:block;font-weight:800;font-size:1.3rem;color:#5DB731;line-height:1;}
+        .pc-brand-text span{display:block;font-size:.62rem;font-weight:700;letter-spacing:.07em;color:#3F3A35;margin-top:3px;}
+        .pc-head-actions{display:flex;align-items:center;gap:1.2rem;}
+        .pc-icon-btn{position:relative;background:none;border:none;padding:0;color:#48423C;cursor:pointer;display:flex;}
+        .pc-icon-btn .dot{position:absolute;top:-6px;right:-9px;background:#5DB731;color:#fff;font-size:.62rem;font-weight:800;min-width:16px;height:16px;border-radius:999px;display:flex;align-items:center;justify-content:center;}
         
         .pc-stats { display:flex; justify-content:center; gap:.7rem; margin-top:.7rem; flex-wrap:wrap; }
         .pc-stat {
@@ -792,24 +794,12 @@ export function PublicCatalog() {
         }
         .pc-tab:not(.active) .badge { background:var(--row-bg); color:var(--navy); }
         
-        .pc-search-wrap { padding:1rem 1.1rem .35rem; max-width:920px; margin:0 auto; position:relative; }
-        .pc-search { 
-          width:100%; font-size:1rem; padding:.75rem 3.2rem .75rem 2.6rem; border:1px solid var(--line); 
-          border-radius:999px; background:#fff; color:var(--text); box-shadow:0 2px 8px rgba(0,0,0,0.04); 
-          font-family:'Anek Malayalam', inherit; 
-        }
-        .pc-search:focus { outline:none; border-color:var(--sky); box-shadow:0 0 0 3px rgba(201,162,39,0.22); }
-        .pc-search-icon { position:absolute; left:1.9rem; top:50%; transform:translateY(-42%); color:var(--text-soft); pointer-events:none; }
-        .pc-mic-btn {
-          position:absolute; right:1.7rem; top:50%; transform:translateY(-42%);
-          width:34px; height:34px; border-radius:50%; border:none; cursor:pointer;
-          display:flex; align-items:center; justify-content:center;
-          background:var(--indigo); color:#fff; transition:all .15s;
-        }
-        .pc-mic-btn:hover { transform:translateY(-42%) scale(1.05); }
-        .pc-mic-btn.listening {
-          background:var(--maroon); animation:micPulse 1.2s ease-in-out infinite;
-        }
+        .pc-searchbar{display:flex;align-items:center;background:#F3EBE0;border:2px solid #D9D2C3;border-radius:999px;overflow:hidden;max-width:920px;margin:0 auto;}
+        .pc-search{flex:1;min-width:0;border:none;background:transparent;padding:.8rem 1.1rem;font-size:1rem;color:var(--text);font-family:'Anek Malayalam', inherit;}
+        .pc-search:focus{outline:none;}
+        .pc-search-go{width:58px;align-self:stretch;border:none;background:#5DB731;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;}
+        .pc-mic-btn{width:34px;height:34px;margin-right:.25rem;border-radius:50%;border:none;background:transparent;color:#7A6F5D;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;}
+        .pc-mic-btn.listening{background:var(--maroon);color:#fff;animation:micPulse 1.2s ease-in-out infinite;}
         @keyframes micPulse {
           0%,100% { box-shadow:0 0 0 0 rgba(139,46,60,.45); }
           50% { box-shadow:0 0 0 10px rgba(139,46,60,0); }
@@ -963,13 +953,7 @@ export function PublicCatalog() {
         .pc-modal-desc { font-family:'Anek Malayalam', sans-serif; font-size:.98rem; line-height:1.6; color:var(--text); margin-top:.9rem; padding-top:.9rem; border-top:1px solid var(--line); white-space:pre-wrap; }
         .pc-result-count { font-size:.8rem; color:var(--text-soft); padding:0 1.1rem .4rem; max-width:920px; margin:0 auto; font-weight:600; }
 
-        .pc-header { position: relative; }
-        .pc-menu-btn {
-          position: absolute; left: 0.85rem; top: 1.1rem;
-          width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line);
-          background: #fff; display: flex; align-items: center; justify-content: center;
-          cursor: pointer; color: var(--navy); box-shadow: 0 2px 6px rgba(0,0,0,0.05); z-index: 2;
-        }
+
         .pc-drawer-backdrop {
           position: fixed; inset: 0; background: rgba(0,0,0,0.42); z-index: 80;
           animation: pcFadeIn .2s ease;
@@ -1060,28 +1044,58 @@ export function PublicCatalog() {
       `}</style>
 
       <div className="pc-header">
-        <button type="button" className="pc-menu-btn" onClick={() => setMenuOpen(true)} aria-label="Open menu">
-          <Menu size={20} />
-        </button>
-        <h1>NMMI ISLAMIC LIBRARY</h1>
-        <div className="pc-sub">Digital Book Catalog</div>
-        {!loading && (
-          <div className="pc-stats">
-            <span className="pc-stat"><b>{stats.total}</b> books</span>
-            <span className="pc-stat"><b>{stats.available}</b> available</span>
-            <span className="pc-stat"><b>{stats.categories}</b> categories</span>
+        <div className="pc-head-row">
+          <div className="pc-brand">
+            <div className="pc-logo">NMMI</div>
+            <div className="pc-brand-text">
+              <b>NMMI LIBRARY</b>
+              <span>DIGITAL BOOK CATALOG</span>
+            </div>
           </div>
-        )}
-        <div className="pc-tabs">
-          <button className={`pc-tab ${viewMode === "browse" ? "active" : ""}`} onClick={() => setViewMode("browse")}>
-            <LayoutGrid size={14} /> Browse
-          </button>
-          <button className={`pc-tab ${viewMode === "wishlist" ? "active" : ""}`} onClick={() => setViewMode("wishlist")}>
-            <Bookmark size={14} /> My Favourites
-            {wishlistIds.length > 0 && <span className="badge">{wishlistIds.length}</span>}
+          <div className="pc-head-actions">
+            <button type="button" className="pc-icon-btn" onClick={() => setViewMode("wishlist")} aria-label="My Favourites">
+              <Heart size={27} />
+              {wishlistIds.length > 0 && <span className="dot">{wishlistIds.length}</span>}
+            </button>
+            <button type="button" className="pc-icon-btn" onClick={() => setMenuOpen(true)} aria-label="Open menu">
+              <Menu size={32} />
+            </button>
+          </div>
+        </div>
+
+        <div className="pc-searchbar">
+          <input
+            type="search"
+            className="pc-search"
+            placeholder={listening ? "Listening…" : "Search books, authors, code…"}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {voiceSupported && (
+            <button
+              type="button"
+              className={`pc-mic-btn ${listening ? "listening" : ""}`}
+              onClick={listening ? stopVoiceSearch : startVoiceSearch}
+              aria-label={listening ? "Stop listening" : "Voice search"}
+              title={listening ? "Stop" : "Voice search (Malayalam / English)"}
+            >
+              {listening ? <X size={16} /> : <Mic size={18} />}
+            </button>
+          )}
+          <button type="button" className="pc-search-go" aria-label="Search">
+            <Search size={22} />
           </button>
         </div>
+        <div className="pc-voice-hint">{voiceHint}</div>
       </div>
+
+      {!loading && (
+        <div className="pc-stats" style={{ marginTop: ".6rem" }}>
+          <span className="pc-stat"><b>{stats.total}</b> books</span>
+          <span className="pc-stat"><b>{stats.available}</b> available</span>
+          <span className="pc-stat"><b>{stats.categories}</b> categories</span>
+        </div>
+      )}
 
       {menuOpen && (
         <>
@@ -1162,28 +1176,7 @@ export function PublicCatalog() {
         </>
       )}
       
-      <div className="pc-search-wrap">
-        <Search size={18} className="pc-search-icon" />
-        <input 
-          type="search" 
-          className="pc-search" 
-          placeholder={listening ? "Listening&" : "Search by title, author or code..."} 
-          value={query} 
-          onChange={(e) => setQuery(e.target.value)} 
-        />
-        {voiceSupported && (
-          <button
-            type="button"
-            className={`pc-mic-btn ${listening ? "listening" : ""}`}
-            onClick={listening ? stopVoiceSearch : startVoiceSearch}
-            aria-label={listening ? "Stop listening" : "Voice search"}
-            title={listening ? "Stop" : "Voice search (Malayalam / English)"}
-          >
-            {listening ? <X size={16} /> : <Mic size={16} />}
-          </button>
-        )}
-      </div>
-      <div className="pc-voice-hint">{voiceHint}</div>
+
 
       <div className="pc-toolbar">
         <button 
