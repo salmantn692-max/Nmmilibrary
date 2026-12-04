@@ -772,7 +772,7 @@ export function PublicCatalog() {
         .pc-brand-text span{display:block;font-size:.62rem;font-weight:700;letter-spacing:.07em;color:#3F3A35;margin-top:3px;}
         .pc-head-actions{display:flex;align-items:center;gap:1.2rem;}
         .pc-icon-btn{position:relative;background:none;border:none;padding:0;color:#48423C;cursor:pointer;display:flex;}
-        .pc-icon-btn .dot{position:absolute;top:-6px;right:-9px;background:#5DB731;color:#fff;font-size:.62rem;font-weight:800;min-width:16px;height:16px;border-radius:999px;display:flex;align-items:center;justify-content:center;}
+        .pc-icon-btn .dot{position:absolute;top:-6px;right:-9px;background:#E84545;color:#fff;font-size:.62rem;font-weight:800;min-width:16px;height:16px;border-radius:999px;display:flex;align-items:center;justify-content:center;}
         
         .pc-stats { display:flex; justify-content:center; gap:.7rem; margin-top:.7rem; flex-wrap:wrap; }
         .pc-stat {
@@ -903,7 +903,7 @@ export function PublicCatalog() {
         .pc-mini-card:hover { transform:translateY(-3px); box-shadow:0 6px 16px rgba(43,36,32,0.1); }
         .pc-mini-cover { width:100%; aspect-ratio:2/3; background:#eee; display:flex; align-items:center; justify-content:center; overflow:hidden; }
         .pc-mini-cover img { width:100%; height:100%; object-fit:cover; }
-        .pc-mini-title { color:#5DB731; font-size:.72rem; font-weight:700; padding:.4rem .45rem .5rem; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+        .pc-mini-title { color:#111; font-size:.72rem; font-weight:700; padding:.4rem .45rem .5rem; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
         
         .pc-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:1rem; padding:0.5rem 1.1rem 3rem; max-width:920px; margin:0 auto; }
         @media(min-width: 600px) { .pc-grid { grid-template-columns:repeat(auto-fill, minmax(175px, 1fr)); gap:1.25rem; } }
@@ -934,7 +934,7 @@ export function PublicCatalog() {
         .pc-cover-fallback span { font-size:.65rem; font-weight:600; opacity:.85; margin-top:.35rem; max-width:80%; text-align:center; line-height:1.2; }
         
         .pc-card-info { padding:.75rem; display:flex; flex-direction:column; flex:1; }
-        .pc-title { font-family: 'Anek Malayalam', sans-serif; font-weight:700; font-size:.95rem; color:#5DB731; line-height:1.35; margin-bottom:.15rem; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+        .pc-title { font-family: 'Anek Malayalam', sans-serif; font-weight:700; font-size:.95rem; color:#111; line-height:1.35; margin-bottom:.15rem; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
         .pc-author { font-size:.78rem; color:var(--text-soft); margin-bottom:.45rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
         
         .pc-badge { font-size:.68rem; font-weight:700; padding:.18rem .4rem; border-radius:4px; display:inline-block; }
@@ -976,7 +976,7 @@ export function PublicCatalog() {
         .pc-modal-cover { width:100%; aspect-ratio:4/3; background:#f0f0f0; display:flex; align-items:center; justify-content:center; overflow:hidden; }
         .pc-modal-cover img { width:100%; height:100%; object-fit:contain; background:#f8f8f8; }
         .pc-modal-body { padding:1.4rem 1.5rem 1.6rem; }
-        .pc-modal-title { font-family:'Anek Malayalam', 'Playfair Display', serif; font-size:1.4rem; font-weight:800; color:#5DB731; margin:0 0 .2rem; line-height:1.35; }
+        .pc-modal-title { font-family:'Anek Malayalam', 'Playfair Display', serif; font-size:1.4rem; font-weight:800; color:#111; margin:0 0 .2rem; line-height:1.35; }
         .pc-modal-author { font-size:.95rem; color:var(--maroon); font-weight:600; margin-bottom:.9rem; }
         .pc-modal-meta { display:flex; gap:.45rem; flex-wrap:wrap; margin-bottom:.8rem; }
         .pc-meta-chip { background:var(--bg); border:1px solid var(--line); padding:.28rem .55rem; border-radius:6px; font-size:.78rem; color:var(--text-soft); font-weight:600; }
@@ -1260,48 +1260,6 @@ export function PublicCatalog() {
             </div>
           </div>
         </>
-      )}
-
-      {viewMode === "browse" && !query && selectedCategory === "ALL" && recentBooks.length > 0 && (
-        <div className="pc-section">
-          <div className="pc-section-head"><Eye size={18} /> Recently viewed</div>
-          <div className="pc-hscroll">
-            {recentBooks.map((b) => {
-              const fb = coverFallback(b);
-              return (
-                <div key={b.id} className="pc-mini-card" onClick={() => openBook(b)}>
-                  <div className="pc-mini-cover">
-                    {b.coverUrl ? <img src={b.coverUrl} alt="" loading="lazy" /> : (
-                      <div className="pc-cover-fallback" style={{ background: fb.bg, fontSize: "1.4rem" }}>{fb.initial}</div>
-                    )}
-                  </div>
-                  <div className="pc-mini-title">{b.title}</div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {viewMode === "browse" && !query && selectedCategory === "ALL" && !availableOnly && trending.length > 0 && (
-        <div className="pc-section">
-          <div className="pc-section-head"><TrendingUp size={18} /> Trending now</div>
-          <div className="pc-hscroll">
-            {trending.map((b) => {
-              const fb = coverFallback(b);
-              return (
-                <div key={b.id} className="pc-mini-card" onClick={() => openBook(b)}>
-                  <div className="pc-mini-cover">
-                    {b.coverUrl ? <img src={b.coverUrl} alt="" loading="lazy" /> : (
-                      <div className="pc-cover-fallback" style={{ background: fb.bg, fontSize: "1.4rem" }}>{fb.initial}</div>
-                    )}
-                  </div>
-                  <div className="pc-mini-title">{b.title}</div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
       )}
 
       {viewMode === "wishlist" && (
