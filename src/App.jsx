@@ -452,7 +452,8 @@ export function PublicCatalog() {
   const [query, setQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [selectedBook, setSelectedBook] = useState(null);
-  const [sortBy, setSortBy] = useState("popular");
+  const [sortBy, setSortBy] = useState("code");
+  const [pendingSort, setPendingSort] = useState("code");
   const [availableOnly, setAvailableOnly] = useState(false);
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [viewMode, setViewMode] = useState("browse");
@@ -586,7 +587,9 @@ export function PublicCatalog() {
         normCode(b.code).includes(normCode(q))
       );
     }
-    if (sortBy === "popular") {
+    if (sortBy === "code") {
+      list.sort((a, b) => (a.code || "").localeCompare(b.code || "", undefined, { numeric: true, sensitivity: "base" }));
+    } else if (sortBy === "popular") {
       list.sort((a, b) => (b.likes || 0) - (a.likes || 0) || (a.title || "").localeCompare(b.title || "", "ml"));
     } else if (sortBy === "available") {
       list.sort((a, b) => (b.availableCopies || 0) - (a.availableCopies || 0) || (a.title || "").localeCompare(b.title || "", "ml"));
@@ -740,9 +743,7 @@ export function PublicCatalog() {
 
   const sortLabels = {
     popular: "Most Liked",
-    available: "Available First",
-    title: "Title AZ",
-    newest: "Newest",
+    title: "A \u2013 Z",
   };
 
   return (
@@ -829,6 +830,43 @@ export function PublicCatalog() {
         }
         .pc-sort-menu button:hover { background:var(--row-bg); }
         .pc-sort-menu button.active { color:var(--navy); background:#EAF2EB; }
+        .pc-toolbar { justify-content:flex-end; }
+        .pc-sortbtn {
+          display:inline-flex; align-items:center; gap:.45rem; background:none; border:none; padding:.2rem .1rem;
+          font-size:1.05rem; font-weight:700; color:#2D2D3A; cursor:pointer; font-family:inherit;
+        }
+        .pc-sorticon { position:relative; display:inline-flex; color:#4A4A5A; }
+        .pc-sortdot { position:absolute; top:-3px; right:-4px; width:9px; height:9px; border-radius:50%; background:#E84545; }
+        .pc-sheet-backdrop { position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:95; animation:pcFadeIn .2s ease; }
+        .pc-sheet {
+          position:fixed; left:0; right:0; bottom:0; z-index:96; background:#fff; max-width:920px; margin:0 auto;
+          border-radius:16px 16px 0 0; animation:pcSheetUp .25s ease;
+        }
+        @keyframes pcSheetUp { from { transform:translateY(100%); } to { transform:translateY(0); } }
+        .pc-sheet-close {
+          position:absolute; left:50%; top:-26px; transform:translateX(-50%); width:48px; height:48px; border-radius:50%;
+          border:none; background:#E84545; color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer;
+          box-shadow:0 2px 8px rgba(0,0,0,.25);
+        }
+        .pc-sheet-title {
+          display:flex; align-items:center; gap:.8rem; padding:1.8rem 1.1rem 1rem; color:#4A4A5A;
+          font-family:'Playfair Display', serif; font-weight:800; font-size:1.6rem; color:#232B33;
+        }
+        .pc-sheet-title svg { color:#4A4A5A; }
+        .pc-sheet-options { padding:0 .6rem .8rem; }
+        .pc-sheet-options button {
+          display:block; width:100%; text-align:left; padding:1rem 1rem; border:none; background:#fff; border-radius:12px;
+          font-size:1.1rem; color:#5A5A68; cursor:pointer; font-family:inherit; font-weight:500;
+        }
+        .pc-sheet-options button.active { background:#F1F1F1; color:#2D2D3A; font-weight:700; }
+        .pc-sheet-footer { display:flex; align-items:center; border-top:1px solid #E3E3E3; padding-bottom:env(safe-area-inset-bottom,0px); }
+        .pc-sheet-footer button {
+          flex:1; padding:1.35rem 0; border:none; background:#fff; font-size:1.05rem; font-weight:700;
+          letter-spacing:.12em; cursor:pointer; font-family:inherit;
+        }
+        .pc-sheet-footer .reset { color:#2D2D3A; }
+        .pc-sheet-footer .apply { color:#E84545; }
+        .pc-sheet-footer .divider { width:2px; height:3rem; background:#D6D6D6; }
         
         .pc-cat-scroll { display:flex; gap:.45rem; overflow-x:auto; padding:.3rem 1.1rem .65rem; max-width:920px; margin:0 auto; scrollbar-width:none; }
         .pc-cat-scroll::-webkit-scrollbar { display:none; }
@@ -1089,13 +1127,6 @@ export function PublicCatalog() {
         <div className="pc-voice-hint">{voiceHint}</div>
       </div>
 
-      {!loading && (
-        <div className="pc-stats" style={{ marginTop: ".6rem" }}>
-          <span className="pc-stat"><b>{stats.total}</b> books</span>
-          <span className="pc-stat"><b>{stats.available}</b> available</span>
-          <span className="pc-stat"><b>{stats.categories}</b> categories</span>
-        </div>
-      )}
 
       {menuOpen && (
         <>
@@ -1179,31 +1210,57 @@ export function PublicCatalog() {
 
 
       <div className="pc-toolbar">
-        <button 
-          className={`pc-filter-btn ${availableOnly ? "active" : ""}`}
-          onClick={() => setAvailableOnly((v) => !v)}
+        <button
+          type="button"
+          className="pc-sortbtn"
+          onClick={() => { setPendingSort(sortBy); setShowSortMenu(true); }}
+          aria-label="Sort"
         >
-          <Filter size={14} /> Available only
+          <span className="pc-sorticon">
+            <svg width="26" height="24" viewBox="0 0 26 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M2 5h13M2 12h9M2 19h13" />
+              <path d="M21 4v15M17 15l4 4 4-4" />
+            </svg>
+            {sortBy !== "code" && <span className="pc-sortdot" />}
+          </span>
+          Sort
         </button>
-        <div className="pc-sort-wrap" ref={sortMenuRef}>
-          <button className="pc-sort-btn" onClick={() => setShowSortMenu((v) => !v)}>
-            <ArrowUpDown size={14} /> {sortLabels[sortBy]}
-          </button>
-          {showSortMenu && (
-            <div className="pc-sort-menu">
+      </div>
+
+      {showSortMenu && (
+        <>
+          <div className="pc-sheet-backdrop" onClick={() => setShowSortMenu(false)} />
+          <div className="pc-sheet" role="dialog" aria-label="Sort by">
+            <button type="button" className="pc-sheet-close" onClick={() => setShowSortMenu(false)} aria-label="Close">
+              <X size={24} />
+            </button>
+            <div className="pc-sheet-title">
+              <svg width="30" height="28" viewBox="0 0 26 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M2 5h13M2 12h9M2 19h13" />
+                <path d="M21 4v15M17 15l4 4 4-4" />
+              </svg>
+              Sort by
+            </div>
+            <div className="pc-sheet-options">
               {Object.entries(sortLabels).map(([key, label]) => (
-                <button 
-                  key={key} 
-                  className={sortBy === key ? "active" : ""}
-                  onClick={() => { setSortBy(key); setShowSortMenu(false); }}
+                <button
+                  type="button"
+                  key={key}
+                  className={pendingSort === key ? "active" : ""}
+                  onClick={() => setPendingSort(key)}
                 >
                   {label}
                 </button>
               ))}
             </div>
-          )}
-        </div>
-      </div>
+            <div className="pc-sheet-footer">
+              <button type="button" className="reset" onClick={() => setPendingSort("code")}>RESET</button>
+              <span className="divider" />
+              <button type="button" className="apply" onClick={() => { setSortBy(pendingSort); setShowSortMenu(false); }}>APPLY</button>
+            </div>
+          </div>
+        </>
+      )}
 
       {viewMode === "browse" && (
         <div className="pc-cat-scroll">
