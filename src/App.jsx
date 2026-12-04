@@ -882,9 +882,9 @@ export function PublicCatalog() {
         .pc-section { max-width:920px; margin:0 auto; padding:0 1.1rem 1rem; }
         .pc-section-head {
           display:flex; align-items:center; gap:.5rem; margin-bottom:.7rem;
-          font-family:'Anek Malayalam', 'Noto Serif Malayalam', 'Playfair Display', serif; font-weight:700; font-size:1.05rem; color:var(--navy);
+          font-family:'Anek Malayalam', 'Noto Serif Malayalam', 'Playfair Display', serif; font-weight:700; font-size:1.05rem; color:#5DB731;
         }
-        .pc-section-head svg { color:var(--sky); }
+        .pc-section-head svg { color:#5DB731; }
         
         .pc-hscroll {
           display:flex; gap:.75rem; overflow-x:auto; padding-bottom:.4rem; scrollbar-width:thin;
@@ -903,7 +903,7 @@ export function PublicCatalog() {
         .pc-mini-card:hover { transform:translateY(-3px); box-shadow:0 6px 16px rgba(43,36,32,0.1); }
         .pc-mini-cover { width:100%; aspect-ratio:2/3; background:#eee; display:flex; align-items:center; justify-content:center; overflow:hidden; }
         .pc-mini-cover img { width:100%; height:100%; object-fit:cover; }
-        .pc-mini-title { font-size:.72rem; font-weight:700; padding:.4rem .45rem .5rem; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+        .pc-mini-title { color:#5DB731; font-size:.72rem; font-weight:700; padding:.4rem .45rem .5rem; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
         
         .pc-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:1rem; padding:0.5rem 1.1rem 3rem; max-width:920px; margin:0 auto; }
         @media(min-width: 600px) { .pc-grid { grid-template-columns:repeat(auto-fill, minmax(175px, 1fr)); gap:1.25rem; } }
@@ -934,7 +934,7 @@ export function PublicCatalog() {
         .pc-cover-fallback span { font-size:.65rem; font-weight:600; opacity:.85; margin-top:.35rem; max-width:80%; text-align:center; line-height:1.2; }
         
         .pc-card-info { padding:.75rem; display:flex; flex-direction:column; flex:1; }
-        .pc-title { font-family: 'Anek Malayalam', sans-serif; font-weight:700; font-size:.95rem; color:var(--text); line-height:1.35; margin-bottom:.15rem; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+        .pc-title { font-family: 'Anek Malayalam', sans-serif; font-weight:700; font-size:.95rem; color:#5DB731; line-height:1.35; margin-bottom:.15rem; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
         .pc-author { font-size:.78rem; color:var(--text-soft); margin-bottom:.45rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
         
         .pc-badge { font-size:.68rem; font-weight:700; padding:.18rem .4rem; border-radius:4px; display:inline-block; }
@@ -976,7 +976,7 @@ export function PublicCatalog() {
         .pc-modal-cover { width:100%; aspect-ratio:4/3; background:#f0f0f0; display:flex; align-items:center; justify-content:center; overflow:hidden; }
         .pc-modal-cover img { width:100%; height:100%; object-fit:contain; background:#f8f8f8; }
         .pc-modal-body { padding:1.4rem 1.5rem 1.6rem; }
-        .pc-modal-title { font-family:'Anek Malayalam', 'Playfair Display', serif; font-size:1.4rem; font-weight:800; color:var(--navy); margin:0 0 .2rem; line-height:1.35; }
+        .pc-modal-title { font-family:'Anek Malayalam', 'Playfair Display', serif; font-size:1.4rem; font-weight:800; color:#5DB731; margin:0 0 .2rem; line-height:1.35; }
         .pc-modal-author { font-size:.95rem; color:var(--maroon); font-weight:600; margin-bottom:.9rem; }
         .pc-modal-meta { display:flex; gap:.45rem; flex-wrap:wrap; margin-bottom:.8rem; }
         .pc-meta-chip { background:var(--bg); border:1px solid var(--line); padding:.28rem .55rem; border-radius:6px; font-size:.78rem; color:var(--text-soft); font-weight:600; }
@@ -988,7 +988,7 @@ export function PublicCatalog() {
         }
         .pc-action-btn:hover { background:var(--row-bg); }
         .pc-action-btn.on { border-color:var(--sky); background:#FBF2D9; color:var(--navy); }
-        .pc-modal-desc { font-family:'Anek Malayalam', sans-serif; font-size:.98rem; line-height:1.6; color:var(--text); margin-top:.9rem; padding-top:.9rem; border-top:1px solid var(--line); white-space:pre-wrap; }
+        .pc-modal-desc { font-family:'Anek Malayalam', sans-serif; font-size:.98rem; line-height:1.6; color:#111; margin-top:.9rem; padding-top:.9rem; border-top:1px solid var(--line); white-space:pre-wrap; }
         .pc-result-count { font-size:.8rem; color:var(--text-soft); padding:0 1.1rem .4rem; max-width:920px; margin:0 auto; font-weight:600; }
 
 
@@ -1010,7 +1010,7 @@ export function PublicCatalog() {
         }
         .pc-drawer-head .title {
           font-family: 'Anek Malayalam', 'Playfair Display', serif;
-          font-weight: 800; font-size: 1.05rem; color: var(--navy);
+          font-weight: 800; font-size: 1.05rem; color: #5DB731;
         }
         .pc-drawer-close {
           width: 36px; height: 36px; border-radius: 50%; border: none;
@@ -1260,19 +1260,6 @@ export function PublicCatalog() {
             </div>
           </div>
         </>
-      )}
-
-      {viewMode === "browse" && (
-        <div className="pc-cat-scroll">
-          <button className={`pc-cat-btn ${selectedCategory === "ALL" ? "active" : ""}`} onClick={() => setSelectedCategory("ALL")}>
-            All <span className="count">{categoryCounts.ALL || 0}</span>
-          </button>
-          {categoriesList.map((c) => (
-            <button key={c} className={`pc-cat-btn ${selectedCategory === c ? "active" : ""}`} onClick={() => setSelectedCategory(c)}>
-              {categoryDisplayName(c)} <span className="count">{categoryCounts[c] || 0}</span>
-            </button>
-          ))}
-        </div>
       )}
 
       {viewMode === "browse" && !query && selectedCategory === "ALL" && recentBooks.length > 0 && (
