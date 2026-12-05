@@ -16,7 +16,7 @@ import {
 } from "firebase/auth";
 import {
   collection, doc, onSnapshot, setDoc, updateDoc, addDoc,
-  query, where, getDocs, deleteDoc, writeBatch, limit, increment
+  query, where, getDocs, getDoc, deleteDoc, writeBatch, limit, increment
 } from "firebase/firestore";
 
 const DEFAULT_CLASSES = ["CLASS-1", "CLASS-2", "CLASS-3", "CLASS-4", "CLASS-5", "CLASS-6"];
@@ -57,6 +57,19 @@ function inferCategoryFromCode(code) {
 }
 function normCode(s) { return (s || "").replace(/\s+/g, "").toLowerCase(); }
 function stripSpaces(s) { return (s || "").replace(/\s+/g, ""); }
+// Firestore document ids can't contain "/" and can't be "." or ".."
+function sanitizeBookCode(raw) {
+  let c = stripSpaces(raw).replace(/\//g, "-");
+  if (c === "." || c === "..") c = "";
+  return c.slice(0, 200);
+}
+function firebaseErrorText(err) {
+  const c = (err && err.code) || "";
+  if (c.includes("permission-denied")) return "Permission denied \u2014 please log in again as admin (or check Firestore rules).";
+  if (c.includes("resource-exhausted")) return "Firebase daily quota is used up. Try again after midnight (Pacific time) or enable billing.";
+  if (c.includes("unavailable") || c.includes("network")) return "No internet / Firebase unreachable. Check connection and retry.";
+  return (err && err.message) ? err.message : "Unknown error";
+}
 function resizeImageToDataURL(file, maxSize = 160, quality = 0.72) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -485,11 +498,26 @@ export function PublicCatalog() {
   const [likeAnimId, setLikeAnimId] = useState(null);
 
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, "books"),
-      (qsnap) => { setBooks(qsnap.docs.map((d) => ({ id: d.id, ...d.data() }))); setLoading(false); },
-      () => setLoading(false)
-    );
-    return unsub;
+    // Student catalogue reads ONE static file (books.json, refreshed by GitHub Actions)
+    // instead of ~4500 Firestore documents on every visit. Falls back to Firestore if the file is missing.
+    let unsub = null;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("./books.json", { cache: "no-cache" });
+        if (!res.ok) throw new Error("no books.json");
+        const list = await res.json();
+        if (!Array.isArray(list) || list.length === 0) throw new Error("empty books.json");
+        if (!cancelled) { setBooks(list); setLoading(false); }
+      } catch {
+        if (cancelled) return;
+        unsub = onSnapshot(collection(db, "books"),
+          (qsnap) => { setBooks(qsnap.docs.map((d) => ({ id: d.id, ...d.data() }))); setLoading(false); },
+          () => setLoading(false)
+        );
+      }
+    })();
+    return () => { cancelled = true; if (unsub) unsub(); };
   }, []);
 
   useEffect(() => {
@@ -638,6 +666,13 @@ export function PublicCatalog() {
 
   const openBook = (book) => {
     setSelectedBook(book);
+    // books.json can be a few hours old, so fetch just this one book live (1 read) for current availability
+    getDoc(doc(db, "books", book.id)).then((snap) => {
+      if (!snap.exists()) return;
+      const fresh = { id: snap.id, ...snap.data() };
+      setSelectedBook((cur) => (cur && cur.id === book.id ? { ...cur, ...fresh } : cur));
+      setBooks((list) => list.map((b) => (b.id === book.id ? { ...b, ...fresh } : b)));
+    }).catch(() => {});
     const next = [book.id, ...recentIds.filter((id) => id !== book.id)].slice(0, 12);
     setRecentIds(next);
     try { localStorage.setItem("nmmi_recent_books", JSON.stringify(next)); } catch {}
@@ -1514,6 +1549,11 @@ export default function App() {
   const [editForm, setEditForm] = useState({ name: "", className: "", roll: "", phone: "" });
   const [bulkClass, setBulkClass] = useState("CLASS-1");
   const [bulkBooksText, setBulkBooksText] = useState("");
+  const [bookMsg, setBookMsg] = useState(null);
+  const [bookBusy, setBookBusy] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState("");
+  const [bulkResult, setBulkResult] = useState(null);
   const [bulkBookCategory, setBulkBookCategory] = useState("");
   const [bulkNames, setBulkNames] = useState("");
   const [bulkStartRoll, setBulkStartRoll] = useState("");
@@ -1836,17 +1876,30 @@ export default function App() {
 
   async function addBook(e) {
     e.preventDefault();
-    if (!bookForm.title.trim() || !bookForm.code.trim()) return;
+    if (bookBusy) return;
+    const title = bookForm.title.trim();
+    const code = sanitizeBookCode(bookForm.code);
+    if (!title || !code) { setBookMsg({ type: "err", text: "Title and Code are required." }); return; }
+    if (books.some((b) => b.id === code)) {
+      setBookMsg({ type: "err", text: `Code ${code} already exists (${books.find((b) => b.id === code).title}). Use a different code, or edit that book.` });
+      return;
+    }
     const copies = Math.max(1, parseInt(bookForm.copies) || 1);
-    const code = stripSpaces(bookForm.code);
+    setBookBusy(true); setBookMsg(null);
     try {
       await setDoc(doc(db, "books", code), {
-        title: bookForm.title.trim(), author: bookForm.author.trim(), code,
-        totalCopies: copies, availableCopies: copies, category: bookForm.category || "",
+        title, author: bookForm.author.trim(), code,
+        totalCopies: copies, availableCopies: copies,
+        category: bookForm.category || inferCategoryFromCode(code) || "",
         coverUrl: bookForm.coverUrl || "", description: bookForm.description || "", likes: 0
       });
-    } catch {}
-    setBookForm({ title: "", author: "", code: "", copies: "1", category: bookForm.category, coverUrl: "", description: "" });
+      setBookMsg({ type: "ok", text: `\u2713 Added: ${title} (${code})` });
+      setBookForm({ title: "", author: "", code: "", copies: "1", category: bookForm.category, coverUrl: "", description: "" });
+    } catch (err) {
+      console.error(err);
+      setBookMsg({ type: "err", text: "Couldn't add book: " + firebaseErrorText(err) });
+    }
+    setBookBusy(false);
   }
 
   function startEditBook(b) {
@@ -1950,21 +2003,50 @@ export default function App() {
   }
   async function addBooksBulk(e) {
     e.preventDefault();
+    if (bulkBusy) return;
     let lines = bulkBooksText.split("\n").map((l) => l.trim()).filter(Boolean);
     if (lines.length === 0) return;
-    if (/^code\s*,/i.test(lines[0])) lines = lines.slice(1);
-    for (const line of lines) {
-      const parts = line.split(",").map((p) => p.trim());
-      const code = stripSpaces(parts[0]); const title = parts[1];
-      if (!code || !title) continue;
-      const author = parts[2] || "";
+    if (/^code\s*[,\t]/i.test(lines[0])) lines = lines.slice(1);
+
+    const existing = new Set(books.map((b) => b.id));
+    const seen = new Set();
+    const toAdd = [];
+    const skipped = []; // { line, text, reason }
+    lines.forEach((line, i) => {
+      // Pasting from Excel/Sheets gives TAB-separated cells; otherwise use commas
+      const parts = (line.includes("\t") ? line.split("\t") : line.split(",")).map((p) => p.trim());
+      const code = sanitizeBookCode(parts[0]);
+      const title = parts[1];
+      if (!code || !title) { skipped.push({ n: i + 1, text: line, reason: "code or title missing" }); return; }
+      if (existing.has(code)) { skipped.push({ n: i + 1, text: code, reason: "already in catalog" }); return; }
+      if (seen.has(code)) { skipped.push({ n: i + 1, text: code, reason: "repeated in this paste" }); return; }
+      seen.add(code);
       const copies = Math.max(1, parseInt(parts[3]) || 1);
-      const category = parts[4] || bulkBookCategory || "";
-      try {
-        await setDoc(doc(db, "books", code), { title, author, code, totalCopies: copies, availableCopies: copies, category, coverUrl: "", description: "", likes: 0 });
-      } catch {}
+      toAdd.push({
+        code, title, author: parts[2] || "", totalCopies: copies, availableCopies: copies,
+        category: parts[4] || bulkBookCategory || inferCategoryFromCode(code) || "",
+        coverUrl: "", description: "", likes: 0
+      });
+    });
+
+    setBulkBusy(true); setBulkResult(null);
+    let added = 0, failure = "";
+    try {
+      for (let i = 0; i < toAdd.length; i += 400) {
+        setBulkProgress(`Adding ${Math.min(i + 400, toAdd.length)} / ${toAdd.length} \u2026`);
+        const batch = writeBatch(db);
+        toAdd.slice(i, i + 400).forEach((b) => batch.set(doc(db, "books", b.code), b));
+        await batch.commit();
+        added += Math.min(400, toAdd.length - i);
+      }
+    } catch (err) {
+      console.error(err);
+      failure = firebaseErrorText(err);
     }
-    setBulkBooksText("");
+    setBulkProgress("");
+    setBulkBusy(false);
+    setBulkResult({ added, total: toAdd.length, skipped, failure });
+    if (!failure && skipped.length === 0) setBulkBooksText("");
   }
   async function issueBook() {
     if (!selectedStudentId || !selectedBook || selectedBook.availableCopies < 1) return;
@@ -3624,12 +3706,18 @@ export default function App() {
                 </div>
                 <div className="field"><label>Cover Image URL (optional)</label><input type="text" value={bookForm.coverUrl} onChange={(e) => setBookForm({ ...bookForm, coverUrl: e.target.value })} placeholder="https://..." /></div>
                 <div className="field"><label>Description (optional)</label><textarea value={bookForm.description} onChange={(e) => setBookForm({ ...bookForm, description: e.target.value })} rows={2} style={{ resize: "vertical" }} placeholder="Short book description" /></div>
-                <button type="submit" className="btn full"><Plus size={16} /> Add Book</button>
+                {bookMsg && (
+                  <div style={{ margin: ".2rem 0 .6rem", padding: ".55rem .7rem", borderRadius: 8, fontSize: ".82rem", fontWeight: 600,
+                    background: bookMsg.type === "ok" ? "#E8F5E1" : "#FDECEC", color: bookMsg.type === "ok" ? "#2F6B16" : "#B3261E" }}>
+                    {bookMsg.text}
+                  </div>
+                )}
+                <button type="submit" className="btn full" disabled={bookBusy}><Plus size={16} /> {bookBusy ? "Adding\u2026" : "Add Book"}</button>
               </form>
               <div style={{ borderTop: "1px solid #EEE", marginTop: "1.1rem", paddingTop: ".9rem" }}>
                 <h2 style={{ fontFamily: "'Playfair Display', 'Noto Serif Malayalam', serif", fontSize: ".98rem", color: "var(--navy)", marginBottom: ".5rem" }}>Add many at once</h2>
                 <p style={{ fontSize: ".78rem", color: "var(--text-soft)", marginBottom: ".6rem" }}>
-                  Pick a category below and every book in this paste gets that category. Or add a 5th column per line for per-line category. Same code overwrites existing book.
+                  Paste straight from Excel / Google Sheets (columns: Code, Title, Author, Copies, Category) or type comma-separated lines. Category is picked from the code prefix if left empty. Codes already in the catalog are skipped, never overwritten. Up to thousands of books can be pasted at once.
                 </p>
                 <form onSubmit={addBooksBulk}>
                   <div className="field">
@@ -3643,7 +3731,23 @@ export default function App() {
                     <label>Books — one per line</label>
                     <textarea rows={6} value={bulkBooksText} onChange={(e) => setBulkBooksText(e.target.value)} placeholder={"SH21, ദേശഭക്തി, എ ബി സി, 2\nHW50, ഒരു കഥ, എക്സ് വൈ ഇസഡ്"} style={{ resize: "vertical" }} />
                   </div>
-                  <button type="submit" className="btn full secondary"><Plus size={16} /> Add All Books</button>
+                  {bulkProgress && <div style={{ fontSize: ".82rem", fontWeight: 600, color: "var(--navy)", marginBottom: ".5rem" }}>{bulkProgress}</div>}
+                  {bulkResult && (
+                    <div style={{ margin: ".2rem 0 .6rem", padding: ".6rem .7rem", borderRadius: 8, fontSize: ".82rem",
+                      background: bulkResult.failure ? "#FDECEC" : "#E8F5E1", color: bulkResult.failure ? "#B3261E" : "#2F6B16" }}>
+                      <div style={{ fontWeight: 700 }}>
+                        {bulkResult.failure ? "\u2717 Stopped: " + bulkResult.failure : "\u2713 Done"}
+                      </div>
+                      <div>Added {bulkResult.added} of {bulkResult.total} new books{bulkResult.skipped.length ? `, skipped ${bulkResult.skipped.length}` : ""}.</div>
+                      {bulkResult.skipped.length > 0 && (
+                        <div style={{ marginTop: ".3rem", color: "var(--text)", maxHeight: 120, overflowY: "auto" }}>
+                          {bulkResult.skipped.slice(0, 50).map((k, i) => <div key={i}>Line {k.n}: {k.text} {"\u2014"} {k.reason}</div>)}
+                          {bulkResult.skipped.length > 50 && <div>{"\u2026"}and {bulkResult.skipped.length - 50} more</div>}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  <button type="submit" className="btn full secondary" disabled={bulkBusy}><Plus size={16} /> {bulkBusy ? "Adding\u2026" : "Add All Books"}</button>
                 </form>
               </div>
             </Modal>
