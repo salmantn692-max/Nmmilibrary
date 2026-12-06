@@ -1673,9 +1673,16 @@ export default function App() {
       const list = data ? data.list : null;
       const meta = data && data.meta && typeof data.meta === "object" ? data.meta : {};
       setCategoryMeta(meta);
-      if (Array.isArray(list) && list.length > 0) setCategories(list);
-      else { setCategories(DEFAULT_CATEGORIES); try { await setDoc(doc(db, "settings", "bookCategories"), { list: DEFAULT_CATEGORIES, meta: {} }); } catch {} }
-    }));
+      if (Array.isArray(list) && list.length > 0) setCategories(list.map(String));
+      else {
+        setCategories(DEFAULT_CATEGORIES);
+        // Seed defaults ONLY when the server confirms the document truly doesn't exist.
+        // (A cached/offline "missing" snapshot must never overwrite real categories.)
+        if (!snap.exists() && !snap.metadata.fromCache) {
+          try { await setDoc(doc(db, "settings", "bookCategories"), { list: DEFAULT_CATEGORIES, meta: {} }); } catch {}
+        }
+      }
+    }, (err) => { console.error("bookCategories listener:", err); }));
     unsubs.push(onSnapshot(doc(db, "settings", "app"), (snap) => {
       if (snap.exists()) { const merged = { ...SETTINGS_DEFAULTS, ...snap.data() }; setAppSettings(merged); setSettingsDraft(merged); }
     }));
@@ -1778,6 +1785,32 @@ export default function App() {
   }
   async function saveCategoryDoc(list, meta) {
     await setDoc(doc(db, "settings", "bookCategories"), { list, meta: meta || {} });
+  }
+
+  // Category codes that books use but that are missing from the saved list
+  function missingCategoriesFromBooks() {
+    const have = new Set(categories.map((c) => c.toLowerCase()));
+    const found = new Map();
+    books.forEach((b) => {
+      const c = (b.category || "").trim();
+      if (c && c !== UNCATEGORIZED && !have.has(c.toLowerCase()) && !found.has(c.toLowerCase())) found.set(c.toLowerCase(), c);
+    });
+    return [...found.values()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+  }
+  async function restoreCategoriesFromBooks() {
+    const missing = missingCategoriesFromBooks();
+    if (missing.length === 0) return;
+    try {
+      const nextList = [...categories, ...missing];
+      const nextMeta = { ...categoryMeta };
+      missing.forEach((c) => { if (!nextMeta[c]) nextMeta[c] = { label: "", keywords: "" }; });
+      await saveCategoryDoc(nextList, nextMeta);
+      setCategories(nextList);
+      setCategoryMeta(nextMeta);
+    } catch (err) {
+      console.error(err);
+      alert("Couldn't restore categories: " + firebaseErrorText(err));
+    }
   }
 
   async function addCategory(e) {
@@ -3595,6 +3628,19 @@ export default function App() {
                 <div style={{ flex: 1 }}><label>New category code</label><input type="text" value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} placeholder="e.g. LN" /></div>
                 <button type="submit" className="btn"><Plus size={16} /> Add</button>
               </form>
+              {(() => {
+                const missing = missingCategoriesFromBooks();
+                if (missing.length === 0) return null;
+                return (
+                  <div style={{ margin: "0 0 1rem", padding: ".65rem .75rem", borderRadius: 8, background: "#FFF6DD", fontSize: ".82rem", lineHeight: 1.45 }}>
+                    <b>{missing.length} categories</b> are used by your books but missing from this list
+                    ({missing.slice(0, 8).join(", ")}{missing.length > 8 ? "\u2026" : ""}).
+                    <button type="button" className="btn full" style={{ marginTop: ".5rem" }} onClick={restoreCategoriesFromBooks}>
+                      Restore {missing.length} categories
+                    </button>
+                  </div>
+                );
+              })()}
               <div className="row-list">
                 {categories.map((c) => {
                   const count = books.filter((b) => b.category === c).length;
