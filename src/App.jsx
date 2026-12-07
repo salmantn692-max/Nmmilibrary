@@ -1526,6 +1526,7 @@ export default function App() {
   const [lastPromotion, setLastPromotion] = useState(null);
   const [printMode, setPrintMode] = useState("students");
   const [printClass, setPrintClass] = useState("ALL");
+  const [printBookCategory, setPrintBookCategory] = useState("ALL");
   const [printListCategory, setPrintListCategory] = useState("ALL");
 
   const [bookQuery, setBookQuery] = useState("");
@@ -3308,6 +3309,23 @@ export default function App() {
                     {classes.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 )}
+                {printMode === "books" && (() => {
+                  const countBy = {};
+                  books.forEach((b) => { const k = (b.category || "").trim() || "__NONE__"; countBy[k] = (countBy[k] || 0) + 1; });
+                  const names = [...categories];
+                  Object.keys(countBy).forEach((k) => { if (k !== "__NONE__" && !names.some((n) => n.toLowerCase() === k.toLowerCase())) names.push(k); });
+                  names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+                  return (
+                    <select value={printBookCategory} onChange={(e) => setPrintBookCategory(e.target.value)} style={{ marginBottom: ".7rem" }}>
+                      <option value="ALL">All categories ({books.length})</option>
+                      {names.map((c) => {
+                        const label = (categoryMeta[c] && categoryMeta[c].label) ? `${c} \u00b7 ${categoryMeta[c].label}` : c;
+                        return <option key={c} value={c}>{label} ({countBy[c] || 0})</option>;
+                      })}
+                      {countBy.__NONE__ > 0 && <option value="__NONE__">No category ({countBy.__NONE__})</option>}
+                    </select>
+                  );
+                })()}
                 <p style={{ fontSize: ".78rem", color: "var(--text-soft)", marginBottom: ".8rem" }}>
                   Each QR code encodes the {printMode === "students" ? "student's roll number" : "book's code (prefixed with BOOK:)"} — scanning it in the app finds that {printMode === "students" ? "student" : "book"} automatically.
                   Tap Print, then choose "Save as PDF" to print or share.
@@ -3323,7 +3341,12 @@ export default function App() {
                         <QRCodeCanvas value={s.roll} />
                       </div>
                     ))
-                  : [...books]
+                  : books
+                      .filter((b) => {
+                        if (printBookCategory === "ALL") return true;
+                        const c = (b.category || "").trim();
+                        return printBookCategory === "__NONE__" ? !c : c.toLowerCase() === printBookCategory.toLowerCase();
+                      })
                       .sort((a, b) => (a.code || "").localeCompare(b.code || "", undefined, { numeric: true, sensitivity: "base" }))
                       .map((b) => (
                         <div className="id-card book-label-card" key={b.id}>
