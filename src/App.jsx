@@ -16,7 +16,7 @@ import {
 } from "firebase/auth";
 import {
   collection, doc, onSnapshot, setDoc, updateDoc, addDoc,
-  query, where, getDocs, getDoc, deleteDoc, writeBatch, limit, increment
+  query, where, getDocs, deleteDoc, writeBatch, limit, increment
 } from "firebase/firestore";
 
 const DEFAULT_CLASSES = ["CLASS-1", "CLASS-2", "CLASS-3", "CLASS-4", "CLASS-5", "CLASS-6"];
@@ -57,18 +57,14 @@ function inferCategoryFromCode(code) {
 }
 function normCode(s) { return (s || "").replace(/\s+/g, "").toLowerCase(); }
 function stripSpaces(s) { return (s || "").replace(/\s+/g, ""); }
-// Firestore document ids can't contain "/" and can't be "." or ".."
-function sanitizeBookCode(raw) {
-  let c = stripSpaces(raw).replace(/\//g, "-");
-  if (c === "." || c === "..") c = "";
-  return c.slice(0, 200);
-}
-function firebaseErrorText(err) {
-  const c = (err && err.code) || "";
-  if (c.includes("permission-denied")) return "Permission denied \u2014 please log in again as admin (or check Firestore rules).";
-  if (c.includes("resource-exhausted")) return "Firebase daily quota is used up. Try again after midnight (Pacific time) or enable billing.";
-  if (c.includes("unavailable") || c.includes("network")) return "No internet / Firebase unreachable. Check connection and retry.";
-  return (err && err.message) ? err.message : "Unknown error";
+/** Natural order for codes: SH1, SH2, … SH9, SH10 (not SH1, SH10, SH2) */
+function compareBookCodes(a, b) {
+  const ca = stripSpaces(String(a || ""));
+  const cb = stripSpaces(String(b || ""));
+  return ca.localeCompare(cb, undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
 }
 function resizeImageToDataURL(file, maxSize = 160, quality = 0.72) {
   return new Promise((resolve, reject) => {
@@ -465,15 +461,12 @@ export function PublicCatalog() {
   const [query, setQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [selectedBook, setSelectedBook] = useState(null);
-  const [sortBy, setSortBy] = useState("code");
-  const [pendingSort, setPendingSort] = useState("code");
+  const [sortBy, setSortBy] = useState("popular");
   const [availableOnly, setAvailableOnly] = useState(false);
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [viewMode, setViewMode] = useState("browse");
   const [menuOpen, setMenuOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
-  const [settingsCategories, setSettingsCategories] = useState([]);
-  const [categoryMeta, setCategoryMeta] = useState({});
   const [visibleCount, setVisibleCount] = useState(24);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [listening, setListening] = useState(false);
@@ -498,43 +491,9 @@ export function PublicCatalog() {
   const [likeAnimId, setLikeAnimId] = useState(null);
 
   useEffect(() => {
-    // Student catalogue reads ONE static file (books.json, refreshed by GitHub Actions)
-    // instead of ~4500 Firestore documents on every visit. Falls back to Firestore if the file is missing.
-    let unsub = null;
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch("./books.json", { cache: "no-cache" });
-        if (!res.ok) throw new Error("no books.json");
-        const list = await res.json();
-        if (!Array.isArray(list) || list.length === 0) throw new Error("empty books.json");
-        if (!cancelled) { setBooks(list); setLoading(false); }
-      } catch {
-        if (cancelled) return;
-        unsub = onSnapshot(collection(db, "books"),
-          (qsnap) => { setBooks(qsnap.docs.map((d) => ({ id: d.id, ...d.data() }))); setLoading(false); },
-          () => setLoading(false)
-        );
-      }
-    })();
-    return () => { cancelled = true; if (unsub) unsub(); };
-  }, []);
-
-  useEffect(() => {
-    const unsub = onSnapshot(doc(db, "settings", "bookCategories"),
-      (snap) => {
-        if (!snap.exists()) {
-          setSettingsCategories([]);
-          setCategoryMeta({});
-          return;
-        }
-        const data = snap.data() || {};
-        const list = Array.isArray(data.list) ? data.list.map(String) : [];
-        const meta = data.meta && typeof data.meta === "object" ? data.meta : {};
-        setSettingsCategories(list);
-        setCategoryMeta(meta);
-      },
-      () => { setSettingsCategories([]); setCategoryMeta({}); }
+    const unsub = onSnapshot(collection(db, "books"),
+      (qsnap) => { setBooks(qsnap.docs.map((d) => ({ id: d.id, ...d.data() }))); setLoading(false); },
+      () => setLoading(false)
     );
     return unsub;
   }, []);
@@ -566,24 +525,13 @@ export function PublicCatalog() {
 
   const categoriesList = useMemo(() => {
     const cats = new Set();
-    settingsCategories.forEach((c) => {
-      const t = String(c || "").trim();
-      if (t && t !== UNCATEGORIZED) cats.add(t);
-    });
     books.forEach((b) => {
-      const t = String(b.category || "").trim();
-      if (t && t !== UNCATEGORIZED) cats.add(t);
+      if (b.category && b.category.trim() !== "" && b.category !== "Uncategorized") {
+        cats.add(b.category.trim());
+      }
     });
-    return Array.from(cats).sort((a, b) =>
-      a.localeCompare(b, undefined, { sensitivity: "base", numeric: true })
-    );
-  }, [books, settingsCategories]);
-
-  const categoryDisplayName = (code) => {
-    const label = categoryMeta[code]?.label;
-    if (label && String(label).trim()) return `${code} · ${String(label).trim()}`;
-    return code;
-  };
+    return Array.from(cats).filter(cat => !cat.includes(",") && !cat.includes('"') && !cat.includes("? 8M")).sort();
+  }, [books]);
 
   const categoryCounts = useMemo(() => {
     const map = { ALL: books.length };
@@ -615,16 +563,19 @@ export function PublicCatalog() {
         normCode(b.code).includes(normCode(q))
       );
     }
-    if (sortBy === "code") {
-      list.sort((a, b) => (a.code || "").localeCompare(b.code || "", undefined, { numeric: true, sensitivity: "base" }));
+    const qLooksLikeCode = q && /^[a-z0-9]+$/i.test(q.replace(/\s+/g, "")) && list.some((b) => normCode(b.code).startsWith(normCode(q)));
+    if ((selectedCategory !== "ALL" && !q) || qLooksLikeCode || sortBy === "code") {
+      list.sort((a, b) => compareBookCodes(a.code, b.code));
     } else if (sortBy === "popular") {
-      list.sort((a, b) => (b.likes || 0) - (a.likes || 0) || (a.title || "").localeCompare(b.title || "", "ml"));
+      list.sort((a, b) => (b.likes || 0) - (a.likes || 0) || compareBookCodes(a.code, b.code));
     } else if (sortBy === "available") {
-      list.sort((a, b) => (b.availableCopies || 0) - (a.availableCopies || 0) || (a.title || "").localeCompare(b.title || "", "ml"));
+      list.sort((a, b) => (b.availableCopies || 0) - (a.availableCopies || 0) || compareBookCodes(a.code, b.code));
     } else if (sortBy === "title") {
-      list.sort((a, b) => (a.title || "").localeCompare(b.title || "", "ml"));
+      list.sort((a, b) => (a.title || "").localeCompare(b.title || "", "ml") || compareBookCodes(a.code, b.code));
     } else if (sortBy === "newest") {
-      list.sort((a, b) => String(b.id || "").localeCompare(String(a.id || "")));
+      list.sort((a, b) => String(b.id || "").localeCompare(String(a.id || "")) || compareBookCodes(a.code, b.code));
+    } else {
+      list.sort((a, b) => compareBookCodes(a.code, b.code));
     }
     return list;
   }, [query, books, selectedCategory, sortBy, availableOnly, viewMode, wishlistBooks]);
@@ -666,13 +617,6 @@ export function PublicCatalog() {
 
   const openBook = (book) => {
     setSelectedBook(book);
-    // books.json can be a few hours old, so fetch just this one book live (1 read) for current availability
-    getDoc(doc(db, "books", book.id)).then((snap) => {
-      if (!snap.exists()) return;
-      const fresh = { id: snap.id, ...snap.data() };
-      setSelectedBook((cur) => (cur && cur.id === book.id ? { ...cur, ...fresh } : cur));
-      setBooks((list) => list.map((b) => (b.id === book.id ? { ...b, ...fresh } : b)));
-    }).catch(() => {});
     const next = [book.id, ...recentIds.filter((id) => id !== book.id)].slice(0, 12);
     setRecentIds(next);
     try { localStorage.setItem("nmmi_recent_books", JSON.stringify(next)); } catch {}
@@ -778,7 +722,9 @@ export function PublicCatalog() {
 
   const sortLabels = {
     popular: "Most Liked",
-    title: "A \u2013 Z",
+    available: "Available First",
+    title: "Title AZ",
+    newest: "Newest",
   };
 
   return (
@@ -787,8 +733,9 @@ export function PublicCatalog() {
         @import url('https://fonts.googleapis.com/css2?family=Anek+Malayalam:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&family=Inter:wght@400;500;600;700&family=Noto+Sans+Malayalam:wght@400;500;600;700&family=Noto+Serif+Malayalam:wght@700;800&display=swap');
         
         .pc-app { 
-          --navy:#1B4D3E; --maroon:#8B2E3C; --sky:#C9A227; --text:#2B2420; --text-soft:#7A6F5D; 
-          --line:#E8DCC0; --row-bg:#FBF2D9; --bg:#FDF8ED; --indigo:#2C6E5C;
+          --navy:#0F6B4C; --maroon:#8B2E3C; --sky:#3ECF8E; --text:#1A2E28; --text-soft:#6B7F76; 
+          --line:#D4EDE3; --row-bg:#E8F7F0; --bg:#F3FAF7; --indigo:#0F6B4C;
+          --card:#FFFFFF; --accent:#FF8A3D; --sidebar:#FFFFFF;
           font-family:'Anek Malayalam', 'Inter', -apple-system, sans-serif;
           min-height:100vh; background:var(--bg); color:var(--text);
           padding-bottom:4rem;
@@ -799,43 +746,53 @@ export function PublicCatalog() {
         .pc-app button, .pc-app input { font-family: inherit; }
         .pc-app img { max-width: 100%; height: auto; }
         
-        .pc-header{padding:.7rem 1rem .5rem;background:#fff;position:sticky;top:0;z-index:20;box-shadow:0 1px 0 #eee;}
-        .pc-head-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:.75rem;max-width:920px;margin-left:auto;margin-right:auto;}
-        .pc-brand{display:flex;align-items:center;gap:.5rem;}
-        .pc-logo{width:44px;height:44px;border-radius:50%;background:#5DB731;color:#fff;font-weight:800;font-size:.78rem;display:flex;align-items:center;justify-content:center;object-fit:cover;}
-        .pc-brand-text b{display:block;font-weight:800;font-size:1.3rem;color:#5DB731;line-height:1;}
-        .pc-brand-text span{display:block;font-size:.62rem;font-weight:700;letter-spacing:.07em;color:#3F3A35;margin-top:3px;}
-        .pc-head-actions{display:flex;align-items:center;gap:1.2rem;}
-        .pc-icon-btn{position:relative;background:none;border:none;padding:0;color:#48423C;cursor:pointer;display:flex;}
-        .pc-icon-btn .dot{position:absolute;top:-6px;right:-9px;background:#E84545;color:#fff;font-size:.62rem;font-weight:800;min-width:16px;height:16px;border-radius:999px;display:flex;align-items:center;justify-content:center;}
+        .pc-header { 
+          padding:1rem 1.1rem .85rem; text-align:center; border-bottom:1px solid var(--line); 
+          background:rgba(255,255,255,.92); backdrop-filter:blur(12px); position:sticky; top:0; z-index:20; 
+          box-shadow:0 4px 24px rgba(15,107,76,0.06);
+        }
+        .pc-header h1 { font-family:'Anek Malayalam', 'Noto Serif Malayalam', 'Playfair Display', serif; font-weight:800; font-size:1.28rem; color:var(--navy); margin:0; line-height:1.3; letter-spacing:-0.02em; }
+        .pc-sub { font-size:.8rem; color:var(--text-soft); margin-top:.12rem; font-weight:500; }
         
-        .pc-stats { display:flex; justify-content:center; gap:.7rem; margin-top:.7rem; flex-wrap:wrap; }
+        .pc-stats { display:flex; justify-content:center; gap:.55rem; margin-top:.65rem; flex-wrap:wrap; }
         .pc-stat {
           font-size:.72rem; color:var(--text-soft); font-weight:600;
-          background:#fff; border:1px solid var(--line); border-radius:999px; padding:.25rem .7rem;
+          background:var(--row-bg); border:none; border-radius:999px; padding:.3rem .75rem;
         }
         .pc-stat b { color:var(--navy); font-weight:800; }
         
         .pc-tabs {
-          display:flex; gap:.4rem; justify-content:center; margin-top:.75rem;
+          display:flex; gap:.4rem; justify-content:center; margin-top:.7rem;
         }
         .pc-tab {
           display:inline-flex; align-items:center; gap:.35rem; background:transparent; border:1px solid var(--line);
-          border-radius:999px; padding:.4rem .95rem; font-size:.82rem; font-weight:700; cursor:pointer;
+          border-radius:999px; padding:.42rem 1rem; font-size:.82rem; font-weight:700; cursor:pointer;
           color:var(--text-soft); font-family:inherit; transition:all .15s;
         }
-        .pc-tab.active { background:var(--navy); color:#fff; border-color:var(--navy); }
+        .pc-tab.active { background:var(--navy); color:#fff; border-color:var(--navy); box-shadow:0 4px 14px rgba(15,107,76,.25); }
         .pc-tab .badge {
           background:rgba(255,255,255,.25); font-size:.68rem; padding:.05rem .4rem; border-radius:999px; font-weight:800;
         }
         .pc-tab:not(.active) .badge { background:var(--row-bg); color:var(--navy); }
         
-        .pc-searchbar{display:flex;align-items:center;background:#F3EBE0;border:2px solid #D9D2C3;border-radius:999px;overflow:hidden;max-width:920px;margin:0 auto;}
-        .pc-search{flex:1;min-width:0;border:none;background:transparent;padding:.8rem 1.1rem;font-size:1rem;color:var(--text);font-family:'Anek Malayalam', inherit;}
-        .pc-search:focus{outline:none;}
-        .pc-search-go{width:58px;align-self:stretch;border:none;background:#5DB731;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;}
-        .pc-mic-btn{width:34px;height:34px;margin-right:.25rem;border-radius:50%;border:none;background:transparent;color:#7A6F5D;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;}
-        .pc-mic-btn.listening{background:var(--maroon);color:#fff;animation:micPulse 1.2s ease-in-out infinite;}
+        .pc-search-wrap { padding:1rem 1.1rem .35rem; max-width:920px; margin:0 auto; position:relative; }
+        .pc-search { 
+          width:100%; font-size:1rem; padding:.8rem 3.2rem .8rem 2.7rem; border:1px solid transparent; 
+          border-radius:999px; background:#fff; color:var(--text); box-shadow:0 4px 18px rgba(15,107,76,0.07); 
+          font-family:'Anek Malayalam', inherit; 
+        }
+        .pc-search:focus { outline:none; border-color:var(--sky); box-shadow:0 0 0 3px rgba(62,207,142,0.28); }
+        .pc-search-icon { position:absolute; left:1.9rem; top:50%; transform:translateY(-42%); color:var(--text-soft); pointer-events:none; }
+        .pc-mic-btn {
+          position:absolute; right:1.7rem; top:50%; transform:translateY(-42%);
+          width:34px; height:34px; border-radius:50%; border:none; cursor:pointer;
+          display:flex; align-items:center; justify-content:center;
+          background:var(--indigo); color:#fff; transition:all .15s;
+        }
+        .pc-mic-btn:hover { transform:translateY(-42%) scale(1.05); }
+        .pc-mic-btn.listening {
+          background:var(--maroon); animation:micPulse 1.2s ease-in-out infinite;
+        }
         @keyframes micPulse {
           0%,100% { box-shadow:0 0 0 0 rgba(139,46,60,.45); }
           50% { box-shadow:0 0 0 10px rgba(139,46,60,0); }
@@ -865,61 +822,25 @@ export function PublicCatalog() {
         }
         .pc-sort-menu button:hover { background:var(--row-bg); }
         .pc-sort-menu button.active { color:var(--navy); background:#EAF2EB; }
-        .pc-toolbar { justify-content:flex-end; }
-        .pc-sortbtn {
-          display:inline-flex; align-items:center; gap:.45rem; background:none; border:none; padding:.2rem .1rem;
-          font-size:1.05rem; font-weight:700; color:#2D2D3A; cursor:pointer; font-family:inherit;
-        }
-        .pc-sorticon { position:relative; display:inline-flex; color:#4A4A5A; }
-        .pc-sortdot { position:absolute; top:-3px; right:-4px; width:9px; height:9px; border-radius:50%; background:#E84545; }
-        .pc-sheet-backdrop { position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:95; animation:pcFadeIn .2s ease; }
-        .pc-sheet {
-          position:fixed; left:0; right:0; bottom:0; z-index:96; background:#fff; max-width:920px; margin:0 auto;
-          border-radius:16px 16px 0 0; animation:pcSheetUp .25s ease;
-        }
-        @keyframes pcSheetUp { from { transform:translateY(100%); } to { transform:translateY(0); } }
-        .pc-sheet-close {
-          position:absolute; left:50%; top:-26px; transform:translateX(-50%); width:48px; height:48px; border-radius:50%;
-          border:none; background:#E84545; color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer;
-          box-shadow:0 2px 8px rgba(0,0,0,.25);
-        }
-        .pc-sheet-title {
-          display:flex; align-items:center; gap:.8rem; padding:1.8rem 1.1rem 1rem; color:#4A4A5A;
-          font-family:'Playfair Display', serif; font-weight:800; font-size:1.6rem; color:#232B33;
-        }
-        .pc-sheet-title svg { color:#4A4A5A; }
-        .pc-sheet-options { padding:0 .6rem .8rem; }
-        .pc-sheet-options button {
-          display:block; width:100%; text-align:left; padding:1rem 1rem; border:none; background:#fff; border-radius:12px;
-          font-size:1.1rem; color:#5A5A68; cursor:pointer; font-family:inherit; font-weight:500;
-        }
-        .pc-sheet-options button.active { background:#F1F1F1; color:#2D2D3A; font-weight:700; }
-        .pc-sheet-footer { display:flex; align-items:center; border-top:1px solid #E3E3E3; padding-bottom:env(safe-area-inset-bottom,0px); }
-        .pc-sheet-footer button {
-          flex:1; padding:1.35rem 0; border:none; background:#fff; font-size:1.05rem; font-weight:700;
-          letter-spacing:.12em; cursor:pointer; font-family:inherit;
-        }
-        .pc-sheet-footer .reset { color:#2D2D3A; }
-        .pc-sheet-footer .apply { color:#E84545; }
-        .pc-sheet-footer .divider { width:2px; height:3rem; background:#D6D6D6; }
         
         .pc-cat-scroll { display:flex; gap:.45rem; overflow-x:auto; padding:.3rem 1.1rem .65rem; max-width:920px; margin:0 auto; scrollbar-width:none; }
         .pc-cat-scroll::-webkit-scrollbar { display:none; }
         .pc-cat-btn { 
           white-space:nowrap; background:#fff; border:1px solid var(--line); color:var(--text); 
-          padding:.38rem .85rem; border-radius:999px; font-size:.8rem; font-weight:600; cursor:pointer; 
+          padding:.4rem .9rem; border-radius:999px; font-size:.8rem; font-weight:600; cursor:pointer; 
           transition:all .18s; font-family:'Anek Malayalam', inherit; display:inline-flex; align-items:center; gap:.35rem;
+          box-shadow:0 2px 8px rgba(15,107,76,0.04);
         }
         .pc-cat-btn .count { font-size:.68rem; opacity:.7; font-weight:700; }
-        .pc-cat-btn.active { background:var(--navy); color:#fff; border-color:var(--navy); }
+        .pc-cat-btn.active { background:var(--navy); color:#fff; border-color:var(--navy); box-shadow:0 4px 12px rgba(15,107,76,0.22); }
         .pc-cat-btn.active .count { opacity:.9; }
         
         .pc-section { max-width:920px; margin:0 auto; padding:0 1.1rem 1rem; }
         .pc-section-head {
           display:flex; align-items:center; gap:.5rem; margin-bottom:.7rem;
-          font-family:'Anek Malayalam', 'Noto Serif Malayalam', 'Playfair Display', serif; font-weight:700; font-size:1.05rem; color:#5DB731;
+          font-family:'Anek Malayalam', 'Noto Serif Malayalam', 'Playfair Display', serif; font-weight:700; font-size:1.05rem; color:var(--navy);
         }
-        .pc-section-head svg { color:#5DB731; }
+        .pc-section-head svg { color:var(--sky); }
         
         .pc-hscroll {
           display:flex; gap:.75rem; overflow-x:auto; padding-bottom:.4rem; scrollbar-width:thin;
@@ -931,26 +852,45 @@ export function PublicCatalog() {
         .pc-hscroll::-webkit-scrollbar-thumb { background:var(--line); border-radius:4px; }
         
         .pc-mini-card {
-          flex:0 0 120px; scroll-snap-align:start; background:#fff; border-radius:10px; overflow:hidden;
-          border:1px solid var(--line); cursor:pointer; transition:transform .2s, box-shadow .2s;
-          box-shadow:0 2px 8px rgba(43,36,32,0.05);
+          flex:0 0 120px; scroll-snap-align:start; background:#fff; border-radius:14px; overflow:hidden;
+          border:1px solid rgba(212,237,227,0.9); cursor:pointer; transition:transform .2s, box-shadow .2s;
+          box-shadow:0 4px 14px rgba(15,107,76,0.06);
         }
-        .pc-mini-card:hover { transform:translateY(-3px); box-shadow:0 6px 16px rgba(43,36,32,0.1); }
+        .pc-mini-card:hover { transform:translateY(-3px); box-shadow:0 8px 20px rgba(15,107,76,0.12); }
+        .pc-hero {
+          margin:0 1.1rem .9rem; max-width:920px; margin-left:auto; margin-right:auto;
+          background:linear-gradient(135deg,#0F6B4C 0%,#1FA971 55%,#3ECF8E 100%);
+          border-radius:20px; padding:1.35rem 1.25rem 1.25rem; color:#fff;
+          box-shadow:0 12px 32px rgba(15,107,76,0.22); position:relative; overflow:hidden;
+        }
+        .pc-hero::after {
+          content:""; position:absolute; right:-20px; top:-20px; width:140px; height:140px;
+          background:rgba(255,255,255,0.1); border-radius:50%;
+        }
+        .pc-hero h2 { margin:0; font-size:1.2rem; font-weight:800; letter-spacing:-0.02em; position:relative; z-index:1; }
+        .pc-hero p { margin:.35rem 0 0; font-size:.84rem; opacity:.92; position:relative; z-index:1; max-width:85%; line-height:1.4; }
+        .pc-hero-btn {
+          margin-top:.85rem; display:inline-flex; align-items:center; gap:.35rem;
+          background:#fff; color:var(--navy); border:none; border-radius:999px;
+          padding:.45rem 1.05rem; font-size:.8rem; font-weight:800; cursor:pointer;
+          font-family:inherit; position:relative; z-index:1;
+          box-shadow:0 4px 12px rgba(0,0,0,0.12);
+        }
         .pc-mini-cover { width:100%; aspect-ratio:2/3; background:#eee; display:flex; align-items:center; justify-content:center; overflow:hidden; }
         .pc-mini-cover img { width:100%; height:100%; object-fit:cover; }
-        .pc-mini-title { color:#111; font-size:.72rem; font-weight:700; padding:.4rem .45rem .5rem; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+        .pc-mini-title { font-size:.72rem; font-weight:700; padding:.4rem .45rem .5rem; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
         
         .pc-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:1rem; padding:0.5rem 1.1rem 3rem; max-width:920px; margin:0 auto; }
         @media(min-width: 600px) { .pc-grid { grid-template-columns:repeat(auto-fill, minmax(175px, 1fr)); gap:1.25rem; } }
         
         .pc-card { 
-          background:#fff; border-radius:12px; overflow:hidden; box-shadow:0 4px 12px rgba(43,36,32,0.06); 
+          background:var(--card); border-radius:16px; overflow:hidden; box-shadow:0 6px 20px rgba(15,107,76,0.07); 
           cursor:pointer; transition:transform .22s ease, box-shadow .22s ease; display:flex; flex-direction:column; 
-          border:1px solid var(--line); position:relative;
+          border:1px solid rgba(212,237,227,0.8); position:relative;
         }
         @media (hover:hover) {
-          .pc-card:hover { transform:translateY(-4px); box-shadow:0 10px 28px rgba(43,36,32,0.12); }
-          .pc-mini-card:hover { transform:translateY(-3px); box-shadow:0 6px 16px rgba(43,36,32,0.1); }
+          .pc-card:hover { transform:translateY(-5px); box-shadow:0 14px 32px rgba(15,107,76,0.14); }
+          .pc-mini-card:hover { transform:translateY(-3px); box-shadow:0 8px 20px rgba(15,107,76,0.12); }
         }
         .pc-card:active { transform:scale(0.98); }
         .pc-wishlist-flag {
@@ -969,12 +909,18 @@ export function PublicCatalog() {
         .pc-cover-fallback span { font-size:.65rem; font-weight:600; opacity:.85; margin-top:.35rem; max-width:80%; text-align:center; line-height:1.2; }
         
         .pc-card-info { padding:.75rem; display:flex; flex-direction:column; flex:1; }
-        .pc-title { font-family: 'Anek Malayalam', sans-serif; font-weight:700; font-size:.95rem; color:#111; line-height:1.35; margin-bottom:.15rem; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+        .pc-title { font-family: 'Anek Malayalam', sans-serif; font-weight:700; font-size:.95rem; color:var(--text); line-height:1.35; margin-bottom:.15rem; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
         .pc-author { font-size:.78rem; color:var(--text-soft); margin-bottom:.45rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
         
         .pc-badge { font-size:.68rem; font-weight:700; padding:.18rem .4rem; border-radius:4px; display:inline-block; }
-        .pc-avail { background:#E1F0E6; color:#1F7A52; }
-        .pc-out { background:#F3E1E0; color:#8B2E3C; }
+        .pc-avail { background:#D8F5E8; color:#0F6B4C; }
+        .pc-out { background:#FCE8E6; color:#C0392B; }
+        .pc-filter-btn, .pc-sort-btn {
+          box-shadow:0 2px 8px rgba(15,107,76,0.05);
+        }
+        .pc-filter-btn.active {
+          box-shadow:0 4px 12px rgba(15,107,76,0.2);
+        }
         
         .pc-like-btn {
           background:none; border:none; display:flex; align-items:center; gap:4px; cursor:pointer; 
@@ -1011,7 +957,7 @@ export function PublicCatalog() {
         .pc-modal-cover { width:100%; aspect-ratio:4/3; background:#f0f0f0; display:flex; align-items:center; justify-content:center; overflow:hidden; }
         .pc-modal-cover img { width:100%; height:100%; object-fit:contain; background:#f8f8f8; }
         .pc-modal-body { padding:1.4rem 1.5rem 1.6rem; }
-        .pc-modal-title { font-family:'Anek Malayalam', 'Playfair Display', serif; font-size:1.4rem; font-weight:800; color:#111; margin:0 0 .2rem; line-height:1.35; }
+        .pc-modal-title { font-family:'Anek Malayalam', 'Playfair Display', serif; font-size:1.4rem; font-weight:800; color:var(--navy); margin:0 0 .2rem; line-height:1.35; }
         .pc-modal-author { font-size:.95rem; color:var(--maroon); font-weight:600; margin-bottom:.9rem; }
         .pc-modal-meta { display:flex; gap:.45rem; flex-wrap:wrap; margin-bottom:.8rem; }
         .pc-meta-chip { background:var(--bg); border:1px solid var(--line); padding:.28rem .55rem; border-radius:6px; font-size:.78rem; color:var(--text-soft); font-weight:600; }
@@ -1023,17 +969,24 @@ export function PublicCatalog() {
         }
         .pc-action-btn:hover { background:var(--row-bg); }
         .pc-action-btn.on { border-color:var(--sky); background:#FBF2D9; color:var(--navy); }
-        .pc-modal-desc { font-family:'Anek Malayalam', sans-serif; font-size:.98rem; line-height:1.6; color:#111; margin-top:.9rem; padding-top:.9rem; border-top:1px solid var(--line); white-space:pre-wrap; }
+        .pc-modal-desc { font-family:'Anek Malayalam', sans-serif; font-size:.98rem; line-height:1.6; color:var(--text); margin-top:.9rem; padding-top:.9rem; border-top:1px solid var(--line); white-space:pre-wrap; }
         .pc-result-count { font-size:.8rem; color:var(--text-soft); padding:0 1.1rem .4rem; max-width:920px; margin:0 auto; font-weight:600; }
 
-
+        .pc-header { position: relative; }
+        .pc-menu-btn {
+          position: absolute; left: 0.85rem; top: 1.1rem;
+          width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line);
+          background: #fff; display: flex; align-items: center; justify-content: center;
+          cursor: pointer; color: var(--navy); box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+          z-index: 2;
+        }
         .pc-drawer-backdrop {
           position: fixed; inset: 0; background: rgba(0,0,0,0.42); z-index: 80;
           animation: pcFadeIn .2s ease;
         }
         @keyframes pcFadeIn { from { opacity: 0; } to { opacity: 1; } }
         .pc-drawer {
-          position: fixed; top: 0; left: 0; bottom: 0; width: min(320px, 92vw);
+          position: fixed; top: 0; left: 0; bottom: 0; width: min(300px, 88vw);
           background: #fff; z-index: 90; box-shadow: 8px 0 28px rgba(0,0,0,0.14);
           display: flex; flex-direction: column;
           animation: pcSlideIn .25s cubic-bezier(.16,1,.3,1);
@@ -1041,26 +994,24 @@ export function PublicCatalog() {
         @keyframes pcSlideIn { from { transform: translateX(-102%); } to { transform: translateX(0); } }
         .pc-drawer-head {
           display: flex; align-items: center; justify-content: space-between;
-          padding: 1rem 1rem 0.9rem; border-bottom: 1px solid var(--line); flex-shrink: 0;
+          padding: 1rem 1rem 0.9rem; border-bottom: 1px solid var(--line);
         }
         .pc-drawer-head .title {
           font-family: 'Anek Malayalam', 'Playfair Display', serif;
-          font-weight: 800; font-size: 1.05rem; color: #5DB731;
+          font-weight: 800; font-size: 1.05rem; color: var(--navy);
         }
         .pc-drawer-close {
           width: 36px; height: 36px; border-radius: 50%; border: none;
           background: var(--row-bg); display: flex; align-items: center; justify-content: center;
           cursor: pointer; color: var(--text);
         }
-        .pc-drawer-nav {
-          flex: 1; overflow-y: auto; padding: 0.45rem 0 2rem;
-          -webkit-overflow-scrolling: touch;
-        }
+        .pc-drawer-nav { flex: 1; overflow-y: auto; padding: 0.45rem 0 1.5rem; -webkit-overflow-scrolling: touch; }
         .pc-nav-item {
           display: flex; align-items: center; gap: 0.7rem; width: 100%;
           padding: 0.85rem 1.15rem; border: none; background: transparent;
           font-size: 0.95rem; font-weight: 600; color: var(--text);
           cursor: pointer; text-align: left; font-family: inherit;
+          transition: background .15s;
         }
         .pc-nav-item:hover { background: #F7F3E8; }
         .pc-nav-item.active { background: #EAF3EC; color: var(--navy); }
@@ -1072,96 +1023,58 @@ export function PublicCatalog() {
         }
         .pc-nav-item .chev.open { transform: rotate(180deg); }
         .pc-nav-sub {
-          display: none;
+          overflow: hidden;
+          max-height: 0;
+          opacity: 0;
+          transition: max-height .35s cubic-bezier(.16,1,.3,1), opacity .25s ease;
           border-left: 2px solid var(--line);
           margin-left: 1.55rem;
-          padding-bottom: 0.35rem;
         }
-        .pc-nav-sub.open { display: block; }
-        @keyframes pcNavCatIn {
-          from { opacity: 0; transform: translateY(-10px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        .pc-nav-sub.open .pc-nav-sub-item {
-          animation: pcNavCatIn 0.2s ease both;
+        .pc-nav-sub.open {
+          max-height: min(70vh, 2000px);
+          opacity: 1;
         }
         .pc-nav-sub-item {
           display: flex; align-items: center; justify-content: space-between;
-          width: 100%; padding: 0.55rem 0.85rem 0.55rem 0.75rem;
+          width: 100%; padding: 0.55rem 1rem 0.55rem 0.85rem;
           border: none; background: transparent; cursor: pointer;
-          font-size: 0.86rem; font-weight: 600; color: var(--text);
-          text-align: left; font-family: inherit; gap: 0.5rem;
+          font-size: 0.88rem; font-weight: 600; color: var(--text);
+          text-align: left; font-family: inherit;
+          transition: background .12s, transform .12s;
         }
         .pc-nav-sub-item:hover { background: #F7F3E8; }
         .pc-nav-sub-item.active { color: var(--navy); background: #EAF3EC; }
-        .pc-nav-sub-item .cat-text {
-          min-width: 0; flex: 1; overflow: hidden;
-        }
-        .pc-nav-sub-item .cat-code {
-          font-weight: 800; color: var(--navy);
-        }
-        .pc-nav-sub-item .cat-label {
-          display: block; font-size: 0.75rem; font-weight: 600;
-          color: var(--text-soft); margin-top: 0.12rem;
-          white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        }
         .pc-nav-sub-item .count {
           font-size: 0.72rem; font-weight: 700; color: var(--text-soft);
           background: var(--row-bg); padding: 0.12rem 0.45rem; border-radius: 999px;
           flex-shrink: 0;
         }
         .pc-nav-sub-item.active .count { background: #fff; color: var(--navy); }
-        @media (prefers-reduced-motion: reduce) {
-          .pc-nav-sub.open .pc-nav-sub-item { animation: none !important; }
-        }
       `}</style>
 
       <div className="pc-header">
-        <div className="pc-head-row">
-          <div className="pc-brand">
-            <div className="pc-logo">NMMI</div>
-            <div className="pc-brand-text">
-              <b>NMMI LIBRARY</b>
-              <span>DIGITAL BOOK CATALOG</span>
-            </div>
+        <button type="button" className="pc-menu-btn" onClick={() => setMenuOpen(true)} aria-label="Open menu">
+          <Menu size={20} />
+        </button>
+        <h1>NMMI ISLAMIC LIBRARY</h1>
+        <div className="pc-sub">Digital Book Catalog</div>
+        {!loading && (
+          <div className="pc-stats">
+            <span className="pc-stat"><b>{stats.total}</b> books</span>
+            <span className="pc-stat"><b>{stats.available}</b> available</span>
+            <span className="pc-stat"><b>{stats.categories}</b> categories</span>
           </div>
-          <div className="pc-head-actions">
-            <button type="button" className="pc-icon-btn" onClick={() => setViewMode("wishlist")} aria-label="My Favourites">
-              <Heart size={27} />
-              {wishlistIds.length > 0 && <span className="dot">{wishlistIds.length}</span>}
-            </button>
-            <button type="button" className="pc-icon-btn" onClick={() => setMenuOpen(true)} aria-label="Open menu">
-              <Menu size={32} />
-            </button>
-          </div>
-        </div>
-
-        <div className="pc-searchbar">
-          <input
-            type="search"
-            className="pc-search"
-            placeholder={listening ? "Listening…" : "Search books, authors, code…"}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          {voiceSupported && (
-            <button
-              type="button"
-              className={`pc-mic-btn ${listening ? "listening" : ""}`}
-              onClick={listening ? stopVoiceSearch : startVoiceSearch}
-              aria-label={listening ? "Stop listening" : "Voice search"}
-              title={listening ? "Stop" : "Voice search (Malayalam / English)"}
-            >
-              {listening ? <X size={16} /> : <Mic size={18} />}
-            </button>
-          )}
-          <button type="button" className="pc-search-go" aria-label="Search">
-            <Search size={22} />
+        )}
+        <div className="pc-tabs">
+          <button className={`pc-tab ${viewMode === "browse" ? "active" : ""}`} onClick={() => setViewMode("browse")}>
+            <LayoutGrid size={14} /> Browse
+          </button>
+          <button className={`pc-tab ${viewMode === "wishlist" ? "active" : ""}`} onClick={() => setViewMode("wishlist")}>
+            <Bookmark size={14} /> My Favourites
+            {wishlistIds.length > 0 && <span className="badge">{wishlistIds.length}</span>}
           </button>
         </div>
-        <div className="pc-voice-hint">{voiceHint}</div>
       </div>
-
 
       {menuOpen && (
         <>
@@ -1177,18 +1090,25 @@ export function PublicCatalog() {
               <button
                 type="button"
                 className={`pc-nav-item ${viewMode === "browse" && selectedCategory === "ALL" ? "active" : ""}`}
-                onClick={() => { setViewMode("browse"); setSelectedCategory("ALL"); setMenuOpen(false); }}
+                onClick={() => {
+                  setViewMode("browse");
+                  setSelectedCategory("ALL");
+                  setMenuOpen(false);
+                }}
               >
                 <Home size={18} /> Home
               </button>
               <button
                 type="button"
                 className={`pc-nav-item ${viewMode === "wishlist" ? "active" : ""}`}
-                onClick={() => { setViewMode("wishlist"); setMenuOpen(false); }}
+                onClick={() => {
+                  setViewMode("wishlist");
+                  setMenuOpen(false);
+                }}
               >
                 <Bookmark size={18} /> My Favourites
                 {wishlistIds.length > 0 && (
-                  <span style={{ marginLeft: "auto", fontSize: "0.72rem", fontWeight: 700, background: "var(--row-bg)", padding: "0.12rem 0.45rem", borderRadius: 999 }}>
+                  <span className="count" style={{ marginLeft: "auto", fontSize: "0.72rem", fontWeight: 700, background: "var(--row-bg)", padding: "0.12rem 0.45rem", borderRadius: 999 }}>
                     {wishlistIds.length}
                   </span>
                 )}
@@ -1209,30 +1129,30 @@ export function PublicCatalog() {
                 <button
                   type="button"
                   className={`pc-nav-sub-item ${viewMode === "browse" && selectedCategory === "ALL" ? "active" : ""}`}
-                  style={{ animationDelay: "0s" }}
-                  onClick={() => { setViewMode("browse"); setSelectedCategory("ALL"); setMenuOpen(false); }}
+                  onClick={() => {
+                    setViewMode("browse");
+                    setSelectedCategory("ALL");
+                    setMenuOpen(false);
+                  }}
                 >
-                  <span className="cat-text"><span className="cat-code">All Books</span></span>
+                  <span>All Books</span>
                   <span className="count">{categoryCounts.ALL || 0}</span>
                 </button>
-                {categoriesList.map((c, i) => {
-                  const label = (categoryMeta[c] && categoryMeta[c].label) ? String(categoryMeta[c].label).trim() : "";
-                  return (
-                    <button
-                      key={c}
-                      type="button"
-                      className={`pc-nav-sub-item ${selectedCategory === c ? "active" : ""}`}
-                      style={{ animationDelay: `${Math.min((i + 1) * 0.04, 1.2)}s` }}
-                      onClick={() => { setViewMode("browse"); setSelectedCategory(c); setMenuOpen(false); }}
-                    >
-                      <span className="cat-text">
-                        <span className="cat-code">{c}</span>
-                        {label ? <span className="cat-label">{label}</span> : null}
-                      </span>
-                      <span className="count">{categoryCounts[c] || 0}</span>
-                    </button>
-                  );
-                })}
+                {categoriesList.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`pc-nav-sub-item ${selectedCategory === c ? "active" : ""}`}
+                    onClick={() => {
+                      setViewMode("browse");
+                      setSelectedCategory(c);
+                      setMenuOpen(false);
+                    }}
+                  >
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", paddingRight: 8 }}>{c}</span>
+                    <span className="count">{categoryCounts[c] || 0}</span>
+                  </button>
+                ))}
                 {categoriesList.length === 0 && (
                   <div style={{ padding: "0.5rem 1rem", fontSize: "0.82rem", color: "var(--text-soft)" }}>No categories yet</div>
                 )}
@@ -1242,59 +1162,119 @@ export function PublicCatalog() {
         </>
       )}
       
-
+      <div className="pc-search-wrap">
+        <Search size={18} className="pc-search-icon" />
+        <input 
+          type="search" 
+          className="pc-search" 
+          placeholder={listening ? "Listening&" : "Search by title, author or code..."} 
+          value={query} 
+          onChange={(e) => setQuery(e.target.value)} 
+        />
+        {voiceSupported && (
+          <button
+            type="button"
+            className={`pc-mic-btn ${listening ? "listening" : ""}`}
+            onClick={listening ? stopVoiceSearch : startVoiceSearch}
+            aria-label={listening ? "Stop listening" : "Voice search"}
+            title={listening ? "Stop" : "Voice search (Malayalam / English)"}
+          >
+            {listening ? <X size={16} /> : <Mic size={16} />}
+          </button>
+        )}
+      </div>
+      <div className="pc-voice-hint">{voiceHint}</div>
 
       <div className="pc-toolbar">
-        <button
-          type="button"
-          className="pc-sortbtn"
-          onClick={() => { setPendingSort(sortBy); setShowSortMenu(true); }}
-          aria-label="Sort"
+        <button 
+          className={`pc-filter-btn ${availableOnly ? "active" : ""}`}
+          onClick={() => setAvailableOnly((v) => !v)}
         >
-          <span className="pc-sorticon">
-            <svg width="26" height="24" viewBox="0 0 26 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M2 5h13M2 12h9M2 19h13" />
-              <path d="M21 4v15M17 15l4 4 4-4" />
-            </svg>
-            {sortBy !== "code" && <span className="pc-sortdot" />}
-          </span>
-          Sort
+          <Filter size={14} /> Available only
         </button>
-      </div>
-
-      {showSortMenu && (
-        <>
-          <div className="pc-sheet-backdrop" onClick={() => setShowSortMenu(false)} />
-          <div className="pc-sheet" role="dialog" aria-label="Sort by">
-            <button type="button" className="pc-sheet-close" onClick={() => setShowSortMenu(false)} aria-label="Close">
-              <X size={24} />
-            </button>
-            <div className="pc-sheet-title">
-              <svg width="30" height="28" viewBox="0 0 26 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M2 5h13M2 12h9M2 19h13" />
-                <path d="M21 4v15M17 15l4 4 4-4" />
-              </svg>
-              Sort by
-            </div>
-            <div className="pc-sheet-options">
+        <div className="pc-sort-wrap" ref={sortMenuRef}>
+          <button className="pc-sort-btn" onClick={() => setShowSortMenu((v) => !v)}>
+            <ArrowUpDown size={14} /> {sortLabels[sortBy]}
+          </button>
+          {showSortMenu && (
+            <div className="pc-sort-menu">
               {Object.entries(sortLabels).map(([key, label]) => (
-                <button
-                  type="button"
-                  key={key}
-                  className={pendingSort === key ? "active" : ""}
-                  onClick={() => setPendingSort(key)}
+                <button 
+                  key={key} 
+                  className={sortBy === key ? "active" : ""}
+                  onClick={() => { setSortBy(key); setShowSortMenu(false); }}
                 >
                   {label}
                 </button>
               ))}
             </div>
-            <div className="pc-sheet-footer">
-              <button type="button" className="reset" onClick={() => setPendingSort("code")}>RESET</button>
-              <span className="divider" />
-              <button type="button" className="apply" onClick={() => { setSortBy(pendingSort); setShowSortMenu(false); }}>APPLY</button>
-            </div>
+          )}
+        </div>
+      </div>
+
+      {viewMode === "browse" && (
+        <div className="pc-cat-scroll">
+          <button className={`pc-cat-btn ${selectedCategory === "ALL" ? "active" : ""}`} onClick={() => setSelectedCategory("ALL")}>
+            All <span className="count">{categoryCounts.ALL || 0}</span>
+          </button>
+          {categoriesList.map((c) => (
+            <button key={c} className={`pc-cat-btn ${selectedCategory === c ? "active" : ""}`} onClick={() => setSelectedCategory(c)}>
+              {c} <span className="count">{categoryCounts[c] || 0}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {viewMode === "browse" && !query && selectedCategory === "ALL" && recentBooks.length > 0 && (
+        <div className="pc-section">
+          <div className="pc-section-head"><Eye size={18} /> Recently viewed</div>
+          <div className="pc-hscroll">
+            {recentBooks.map((b) => {
+              const fb = coverFallback(b);
+              return (
+                <div key={b.id} className="pc-mini-card" onClick={() => openBook(b)}>
+                  <div className="pc-mini-cover">
+                    {b.coverUrl ? <img src={b.coverUrl} alt="" loading="lazy" /> : (
+                      <div className="pc-cover-fallback" style={{ background: fb.bg, fontSize: "1.4rem" }}>{fb.initial}</div>
+                    )}
+                  </div>
+                  <div className="pc-mini-title">{b.title}</div>
+                </div>
+              );
+            })}
           </div>
-        </>
+        </div>
+      )}
+
+      {viewMode === "browse" && !query && selectedCategory === "ALL" && !availableOnly && (
+        <div className="pc-hero">
+          <h2>Trending books</h2>
+          <p>Library-യിലെ ഏറ്റവും liked പുസ്തകങ്ങൾ — browse ചെയ്ത് favourites-ൽ save ചെയ്യാം.</p>
+          <button type="button" className="pc-hero-btn" onClick={() => setSortBy("popular")}>
+            <TrendingUp size={14} /> View popular
+          </button>
+        </div>
+      )}
+
+      {viewMode === "browse" && !query && selectedCategory === "ALL" && !availableOnly && trending.length > 0 && (
+        <div className="pc-section">
+          <div className="pc-section-head"><TrendingUp size={18} /> Popular</div>
+          <div className="pc-hscroll">
+            {trending.map((b) => {
+              const fb = coverFallback(b);
+              return (
+                <div key={b.id} className="pc-mini-card" onClick={() => openBook(b)}>
+                  <div className="pc-mini-cover">
+                    {b.coverUrl ? <img src={b.coverUrl} alt="" loading="lazy" /> : (
+                      <div className="pc-cover-fallback" style={{ background: fb.bg, fontSize: "1.4rem" }}>{fb.initial}</div>
+                    )}
+                  </div>
+                  <div className="pc-mini-title">{b.title}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       )}
 
       {viewMode === "wishlist" && (
@@ -1501,10 +1481,7 @@ export default function App() {
   const [editingClassOld, setEditingClassOld] = useState(null);
   const [editClassName, setEditClassName] = useState("");
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
-  const [categoryMeta, setCategoryMeta] = useState({});
   const [newCategoryName, setNewCategoryName] = useState("");
-  const [editCategoryLabel, setEditCategoryLabel] = useState("");
-  const [editCategoryKeywords, setEditCategoryKeywords] = useState("");
   const [editingCategoryOld, setEditingCategoryOld] = useState(null);
   const [editCategoryName, setEditCategoryName] = useState("");
 
@@ -1526,8 +1503,6 @@ export default function App() {
   const [lastPromotion, setLastPromotion] = useState(null);
   const [printMode, setPrintMode] = useState("students");
   const [printClass, setPrintClass] = useState("ALL");
-  const [printBookCategory, setPrintBookCategory] = useState("ALL");
-  const [printListCategory, setPrintListCategory] = useState("ALL");
 
   const [bookQuery, setBookQuery] = useState("");
   const [selectedBook, setSelectedBook] = useState(null);
@@ -1541,7 +1516,11 @@ export default function App() {
   const [bookForm, setBookForm] = useState({ title: "", author: "", code: "", copies: "1", category: "", coverUrl: "", description: "" });
   const [catalogQuery, setCatalogQuery] = useState("");
   const [editingBookId, setEditingBookId] = useState(null);
-  const [editBookForm, setEditBookForm] = useState({ title: "", author: "", copies: "1", category: "", coverUrl: "", description: "" });
+  const [editBookForm, setEditBookForm] = useState({ title: "", author: "", code: "", copies: "1", category: "", coverUrl: "", description: "" });
+  const [bookAddTab, setBookAddTab] = useState("one"); // "one" | "bulk"
+  const [addBookMsg, setAddBookMsg] = useState("");
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const bookCodeRef = useRef(null);
 
   const [studentForm, setStudentForm] = useState({ name: "", className: "CLASS-1", roll: "", phone: "" });
   const [editingStudentId, setEditingStudentId] = useState(null);
@@ -1550,11 +1529,6 @@ export default function App() {
   const [editForm, setEditForm] = useState({ name: "", className: "", roll: "", phone: "" });
   const [bulkClass, setBulkClass] = useState("CLASS-1");
   const [bulkBooksText, setBulkBooksText] = useState("");
-  const [bookMsg, setBookMsg] = useState(null);
-  const [bookBusy, setBookBusy] = useState(false);
-  const [bulkBusy, setBulkBusy] = useState(false);
-  const [bulkProgress, setBulkProgress] = useState("");
-  const [bulkResult, setBulkResult] = useState(null);
   const [bulkBookCategory, setBulkBookCategory] = useState("");
   const [bulkNames, setBulkNames] = useState("");
   const [bulkStartRoll, setBulkStartRoll] = useState("");
@@ -1670,20 +1644,10 @@ export default function App() {
       else { setClasses(DEFAULT_CLASSES); try { await setDoc(doc(db, "settings", "classes"), { list: DEFAULT_CLASSES }); } catch {} }
     }));
     unsubs.push(onSnapshot(doc(db, "settings", "bookCategories"), async (snap) => {
-      const data = snap.exists() ? snap.data() : null;
-      const list = data ? data.list : null;
-      const meta = data && data.meta && typeof data.meta === "object" ? data.meta : {};
-      setCategoryMeta(meta);
-      if (Array.isArray(list) && list.length > 0) setCategories(list.map(String));
-      else {
-        setCategories(DEFAULT_CATEGORIES);
-        // Seed defaults ONLY when the server confirms the document truly doesn't exist.
-        // (A cached/offline "missing" snapshot must never overwrite real categories.)
-        if (!snap.exists() && !snap.metadata.fromCache) {
-          try { await setDoc(doc(db, "settings", "bookCategories"), { list: DEFAULT_CATEGORIES, meta: {} }); } catch {}
-        }
-      }
-    }, (err) => { console.error("bookCategories listener:", err); }));
+      const list = snap.exists() ? snap.data().list : null;
+      if (Array.isArray(list) && list.length > 0) setCategories(list);
+      else { setCategories(DEFAULT_CATEGORIES); try { await setDoc(doc(db, "settings", "bookCategories"), { list: DEFAULT_CATEGORIES }); } catch {} }
+    }));
     unsubs.push(onSnapshot(doc(db, "settings", "app"), (snap) => {
       if (snap.exists()) { const merged = { ...SETTINGS_DEFAULTS, ...snap.data() }; setAppSettings(merged); setSettingsDraft(merged); }
     }));
@@ -1751,8 +1715,9 @@ export default function App() {
 
   const activeTx = useMemo(() => transactions.filter((t) => !t.returnDate), [transactions]);
   const overdueTx = useMemo(() => activeTx.filter((t) => t.dueDate < todayISO()), [activeTx]);
-  const totalCopies = useMemo(() => books.reduce((s, b) => s + b.totalCopies, 0), [books]);
-  const availableCopies = useMemo(() => books.reduce((s, b) => s + b.availableCopies, 0), [books]);
+  // One code = one book
+  const totalCopies = useMemo(() => books.length, [books]);
+  const availableCopies = useMemo(() => books.reduce((s, b) => s + ((b.availableCopies || 0) > 0 ? 1 : 0), 0), [books]);
 
   function bookById(id) { return books.find((b) => b.id === id); }
   function studentById(id) { return students.find((s) => s.id === id); }
@@ -1784,162 +1749,98 @@ export default function App() {
     if (!window.confirm(count > 0 ? `${count} student(s) are in "${name}". Remove the class anyway?` : `Remove class "${name}"?`)) return;
     try { await setDoc(doc(db, "settings", "classes"), { list: classes.filter((c) => c !== name) }); } catch {}
   }
-  async function saveCategoryDoc(list, meta) {
-    await setDoc(doc(db, "settings", "bookCategories"), { list, meta: meta || {} });
-  }
-
-  // Category codes that books use but that are missing from the saved list
-  function missingCategoriesFromBooks() {
-    const have = new Set(categories.map((c) => c.toLowerCase()));
-    const found = new Map();
-    books.forEach((b) => {
-      const c = (b.category || "").trim();
-      if (c && c !== UNCATEGORIZED && !have.has(c.toLowerCase()) && !found.has(c.toLowerCase())) found.set(c.toLowerCase(), c);
-    });
-    return [...found.values()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
-  }
-  async function restoreCategoriesFromBooks() {
-    const missing = missingCategoriesFromBooks();
-    if (missing.length === 0) return;
-    try {
-      const nextList = [...categories, ...missing];
-      const nextMeta = { ...categoryMeta };
-      missing.forEach((c) => { if (!nextMeta[c]) nextMeta[c] = { label: "", keywords: "" }; });
-      await saveCategoryDoc(nextList, nextMeta);
-      setCategories(nextList);
-      setCategoryMeta(nextMeta);
-    } catch (err) {
-      console.error(err);
-      alert("Couldn't restore categories: " + firebaseErrorText(err));
-    }
-  }
-
   async function addCategory(e) {
-    e.preventDefault();
-    const name = newCategoryName.trim();
-    if (!name) return;
-    if (categories.some((c) => c.toLowerCase() === name.toLowerCase())) {
-      alert("Category already exists.");
-      setNewCategoryName("");
-      return;
-    }
-    try {
-      const nextList = [...categories, name];
-      const nextMeta = { ...categoryMeta, [name]: { label: "", keywords: "" } };
-      await saveCategoryDoc(nextList, nextMeta);
-      setCategories(nextList);
-      setCategoryMeta(nextMeta);
-      setNewCategoryName("");
-    } catch (err) {
-      console.error(err);
-      alert("Couldn't add category.");
-    }
+    e.preventDefault(); const name = newCategoryName.trim(); if (!name) return;
+    if (categories.some((c) => c.toLowerCase() === name.toLowerCase())) { setNewCategoryName(""); return; }
+    try { await setDoc(doc(db, "settings", "bookCategories"), { list: [...categories, name] }); } catch {}
+    setNewCategoryName("");
   }
-
-  function startEditCategory(n) {
-    setEditingCategoryOld(n);
-    setEditCategoryName(n);
-    const m = categoryMeta[n] || {};
-    setEditCategoryLabel(m.label || "");
-    setEditCategoryKeywords(m.keywords || "");
-  }
+  function startEditCategory(n) { setEditingCategoryOld(n); setEditCategoryName(n); }
   function cancelEditCategory() { setEditingCategoryOld(null); }
-
   async function saveEditCategory(e) {
-    e.preventDefault();
-    const oldName = editingCategoryOld;
-    const newName = editCategoryName.trim();
-    if (!newName) return;
-    if (newName !== oldName && categories.some((c) => c !== oldName && c.toLowerCase() === newName.toLowerCase())) {
-      alert("Category code already exists.");
-      return;
-    }
+    e.preventDefault(); const oldName = editingCategoryOld, newName = editCategoryName.trim();
+    if (!newName || newName === oldName) { setEditingCategoryOld(null); return; }
+    if (categories.some((c) => c !== oldName && c.toLowerCase() === newName.toLowerCase())) return;
     try {
-      const nextList = categories.map((c) => (c === oldName ? newName : c));
-      const nextMeta = { ...categoryMeta };
-      const entry = { label: editCategoryLabel.trim(), keywords: editCategoryKeywords.trim() };
-      if (newName !== oldName) {
-        delete nextMeta[oldName];
-        nextMeta[newName] = entry;
-        const q = query(collection(db, "books"), where("category", "==", oldName));
-        const snap = await getDocs(q);
-        for (const d of snap.docs) {
-          try { await updateDoc(doc(db, "books", d.id), { category: newName }); } catch {}
-        }
-      } else {
-        nextMeta[newName] = entry;
-      }
-      await saveCategoryDoc(nextList, nextMeta);
-      setCategories(nextList);
-      setCategoryMeta(nextMeta);
-      setEditingCategoryOld(null);
-    } catch (err) {
-      console.error(err);
-      alert("Couldn't save category.");
-    }
+      await setDoc(doc(db, "settings", "bookCategories"), { list: categories.map((c) => (c === oldName ? newName : c)) });
+      const q = query(collection(db, "books"), where("category", "==", oldName));
+      const snap = await getDocs(q);
+      for (const d of snap.docs) { try { await updateDoc(doc(db, "books", d.id), { category: newName }); } catch {} }
+    } catch {}
+    setEditingCategoryOld(null);
+  }
+  async function deleteCategory(name) {
+    const count = books.filter((b) => b.category === name).length;
+    if (!window.confirm(count > 0 ? `${count} book(s) are in "${name}". Remove the category anyway?` : `Remove category "${name}"?`)) return;
+    try {
+      await setDoc(doc(db, "settings", "bookCategories"), { list: categories.filter((c) => c !== name) });
+      const q = query(collection(db, "books"), where("category", "==", name));
+      const snap = await getDocs(q);
+      for (const d of snap.docs) { try { await updateDoc(doc(db, "books", d.id), { category: "" }); } catch {} }
+    } catch {}
   }
 
-  async function deleteCategory(name) {
-    const inCategory = books.filter((b) => (b.category || "") === name);
-    const count = inCategory.length;
-    if (count > 0) {
-      if (!window.confirm(`Delete section "${name}" AND all ${count} book(s)? This cannot be undone.`)) return;
-    } else {
-      if (!window.confirm(`Remove empty category "${name}"?`)) return;
-    }
-    try {
-      if (count > 0) {
-        for (let i = 0; i < inCategory.length; i += 400) {
-          const chunk = inCategory.slice(i, i + 400);
-          const batch = writeBatch(db);
-          chunk.forEach((b) => batch.delete(doc(db, "books", b.id)));
-          await batch.commit();
-        }
-      }
-      const nextList = categories.filter((c) => c !== name);
-      const nextMeta = { ...categoryMeta };
-      delete nextMeta[name];
-      await saveCategoryDoc(nextList, nextMeta);
-      setCategories(nextList);
-      setCategoryMeta(nextMeta);
-    } catch (err) {
-      console.error(err);
-      alert("Couldn't delete category.");
-    }
+  function suggestNextCode(category) {
+    const cat = (category || "").trim();
+    if (!cat) return "";
+    // Prefer prefix from first letters / known patterns in existing codes for this category
+    const inCat = books.filter((b) => (b.category || "") === cat);
+    let bestPrefix = "";
+    let bestNum = 0;
+    inCat.forEach((b) => {
+      const m = String(b.code || "").trim().match(/^([A-Za-z]+)(\d+)$/);
+      if (!m) return;
+      const n = parseInt(m[2], 10);
+      if (n >= bestNum) { bestNum = n; bestPrefix = m[1]; }
+    });
+    if (bestPrefix) return bestPrefix + (bestNum + 1);
+    // Fallback: first 2–4 letters of category name + 1
+    const letters = cat.replace(/[^A-Za-zഅ-ൿ]/g, "").slice(0, 3).toUpperCase() || "B";
+    // If Malayalam-only name, use first English-looking token or "BK"
+    const eng = cat.match(/[A-Za-z]+/);
+    const prefix = eng ? eng[0].slice(0, 3).toUpperCase() : (letters.match(/[A-Z]/) ? letters : "BK");
+    const used = new Set(books.map((b) => normCode(b.code)));
+    let n = 1;
+    while (used.has(normCode(prefix + n))) n += 1;
+    return prefix + n;
   }
 
   async function addBook(e) {
     e.preventDefault();
-    if (bookBusy) return;
-    const title = bookForm.title.trim();
-    const code = sanitizeBookCode(bookForm.code);
-    if (!title || !code) { setBookMsg({ type: "err", text: "Title and Code are required." }); return; }
-    if (books.some((b) => b.id === code)) {
-      setBookMsg({ type: "err", text: `Code ${code} already exists (${books.find((b) => b.id === code).title}). Use a different code, or edit that book.` });
+    setAddBookMsg("");
+    if (!bookForm.title.trim() || !bookForm.code.trim()) {
+      setAddBookMsg("Code and title are required.");
       return;
     }
     const copies = Math.max(1, parseInt(bookForm.copies) || 1);
-    setBookBusy(true); setBookMsg(null);
+    const code = stripSpaces(bookForm.code);
+    const existing = books.find((b) => normCode(b.code || b.id) === normCode(code));
+    if (existing) {
+      setAddBookMsg(`Code "${code}" already used by "${existing.title}". Change the code or edit that book.`);
+      return;
+    }
     try {
       await setDoc(doc(db, "books", code), {
-        title, author: bookForm.author.trim(), code,
-        totalCopies: copies, availableCopies: copies,
-        category: bookForm.category || inferCategoryFromCode(code) || "",
+        title: bookForm.title.trim(), author: bookForm.author.trim(), code,
+        totalCopies: copies, availableCopies: copies, category: bookForm.category || "",
         coverUrl: bookForm.coverUrl || "", description: bookForm.description || "", likes: 0
       });
-      setBookMsg({ type: "ok", text: `\u2713 Added: ${title} (${code})` });
-      setBookForm({ title: "", author: "", code: "", copies: "1", category: bookForm.category, coverUrl: "", description: "" });
+      const keptCategory = bookForm.category;
+      const next = suggestNextCode(keptCategory);
+      setBookForm({ title: "", author: "", code: next || "", copies: "1", category: keptCategory, coverUrl: "", description: "" });
+      setAddBookMsg(`Added ${code}. Ready for next book.`);
+      setTimeout(() => { try { bookCodeRef.current?.focus(); } catch {} }, 50);
+      setTimeout(() => setAddBookMsg(""), 2500);
     } catch (err) {
       console.error(err);
-      setBookMsg({ type: "err", text: "Couldn't add book: " + firebaseErrorText(err) });
+      setAddBookMsg("Could not save. Try again.");
     }
-    setBookBusy(false);
   }
 
   function startEditBook(b) {
     setEditingBookId(b.id);
     setEditBookForm({
-      title: b.title, author: b.author || "", copies: String(b.totalCopies), category: b.category || "",
+      title: b.title, author: b.author || "", code: b.code || b.id || "", copies: String(b.totalCopies), category: b.category || "",
       coverUrl: b.coverUrl || "", description: b.description || ""
     });
   }
@@ -1950,15 +1851,59 @@ export default function App() {
     if (!editBookForm.title.trim()) return;
     const book = books.find((b) => b.id === editingBookId);
     if (!book) return;
+    const newCode = stripSpaces(editBookForm.code);
+    if (!newCode) {
+      alert("Book code is required.");
+      return;
+    }
     const newTotal = Math.max(1, parseInt(editBookForm.copies) || 1);
     const newAvailable = Math.max(0, newTotal - (book.totalCopies - book.availableCopies));
+    const updatedFields = {
+      title: editBookForm.title.trim(),
+      author: editBookForm.author.trim(),
+      code: newCode,
+      totalCopies: newTotal,
+      availableCopies: newAvailable,
+      category: editBookForm.category || "",
+      coverUrl: editBookForm.coverUrl || "",
+      description: editBookForm.description || "",
+    };
     try {
-      await updateDoc(doc(db, "books", editingBookId), {
-        title: editBookForm.title.trim(), author: editBookForm.author.trim(),
-        totalCopies: newTotal, availableCopies: newAvailable, category: editBookForm.category || "",
-        coverUrl: editBookForm.coverUrl || "", description: editBookForm.description || ""
-      });
-    } catch {}
+      const oldId = editingBookId;
+      const codeChanged = normCode(newCode) !== normCode(book.code || oldId);
+      if (codeChanged) {
+        const conflict = books.find((b) => b.id !== oldId && normCode(b.code || b.id) === normCode(newCode));
+        if (conflict) {
+          alert(`Code "${newCode}" is already used by "${conflict.title}". Choose a different code.`);
+          return;
+        }
+        const batch = writeBatch(db);
+        batch.set(doc(db, "books", newCode), {
+          title: updatedFields.title,
+          author: updatedFields.author,
+          code: newCode,
+          totalCopies: updatedFields.totalCopies,
+          availableCopies: updatedFields.availableCopies,
+          category: updatedFields.category,
+          coverUrl: updatedFields.coverUrl,
+          description: updatedFields.description,
+          likes: book.likes || 0,
+        });
+        const txSnap = await getDocs(query(collection(db, "transactions"), where("bookId", "==", oldId)));
+        txSnap.forEach((txDoc) => {
+          batch.update(txDoc.ref, { bookId: newCode });
+        });
+        batch.delete(doc(db, "books", oldId));
+        await batch.commit();
+        if (detailBookId === oldId) setDetailBookId(newCode);
+      } else {
+        await updateDoc(doc(db, "books", oldId), updatedFields);
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Could not save book changes. Please try again.");
+      return;
+    }
     setEditingBookId(null);
   }
 
@@ -2037,50 +1982,34 @@ export default function App() {
   }
   async function addBooksBulk(e) {
     e.preventDefault();
-    if (bulkBusy) return;
+    setAddBookMsg("");
     let lines = bulkBooksText.split("\n").map((l) => l.trim()).filter(Boolean);
-    if (lines.length === 0) return;
-    if (/^code\s*[,\t]/i.test(lines[0])) lines = lines.slice(1);
-
-    const existing = new Set(books.map((b) => b.id));
-    const seen = new Set();
-    const toAdd = [];
-    const skipped = []; // { line, text, reason }
-    lines.forEach((line, i) => {
-      // Pasting from Excel/Sheets gives TAB-separated cells; otherwise use commas
-      const parts = (line.includes("\t") ? line.split("\t") : line.split(",")).map((p) => p.trim());
-      const code = sanitizeBookCode(parts[0]);
-      const title = parts[1];
-      if (!code || !title) { skipped.push({ n: i + 1, text: line, reason: "code or title missing" }); return; }
-      if (existing.has(code)) { skipped.push({ n: i + 1, text: code, reason: "already in catalog" }); return; }
-      if (seen.has(code)) { skipped.push({ n: i + 1, text: code, reason: "repeated in this paste" }); return; }
-      seen.add(code);
-      const copies = Math.max(1, parseInt(parts[3]) || 1);
-      toAdd.push({
-        code, title, author: parts[2] || "", totalCopies: copies, availableCopies: copies,
-        category: parts[4] || bulkBookCategory || inferCategoryFromCode(code) || "",
-        coverUrl: "", description: "", likes: 0
-      });
-    });
-
-    setBulkBusy(true); setBulkResult(null);
-    let added = 0, failure = "";
-    try {
-      for (let i = 0; i < toAdd.length; i += 400) {
-        setBulkProgress(`Adding ${Math.min(i + 400, toAdd.length)} / ${toAdd.length} \u2026`);
-        const batch = writeBatch(db);
-        toAdd.slice(i, i + 400).forEach((b) => batch.set(doc(db, "books", b.code), b));
-        await batch.commit();
-        added += Math.min(400, toAdd.length - i);
-      }
-    } catch (err) {
-      console.error(err);
-      failure = firebaseErrorText(err);
+    if (lines.length === 0) {
+      setAddBookMsg("Paste at least one line: Code, Title, Author, Copies");
+      return;
     }
-    setBulkProgress("");
+    if (/^code\s*,/i.test(lines[0])) lines = lines.slice(1);
+    setBulkBusy(true);
+    let ok = 0;
+    let skipped = 0;
+    for (const line of lines) {
+      const parts = line.split(",").map((p) => p.trim());
+      const code = stripSpaces(parts[0]); const title = parts[1];
+      if (!code || !title) { skipped += 1; continue; }
+      const author = parts[2] || "";
+      const copies = Math.max(1, parseInt(parts[3]) || 1);
+      const category = parts[4] || bulkBookCategory || "";
+      try {
+        await setDoc(doc(db, "books", code), { title, author, code, totalCopies: copies, availableCopies: copies, category, coverUrl: "", description: "", likes: 0 });
+        ok += 1;
+      } catch {
+        skipped += 1;
+      }
+    }
     setBulkBusy(false);
-    setBulkResult({ added, total: toAdd.length, skipped, failure });
-    if (!failure && skipped.length === 0) setBulkBooksText("");
+    setBulkBooksText("");
+    setAddBookMsg(skipped > 0 ? `Added ${ok} book(s). ${skipped} line(s) skipped.` : `Added ${ok} book(s).`);
+    setTimeout(() => setAddBookMsg(""), 3500);
   }
   async function issueBook() {
     if (!selectedStudentId || !selectedBook || selectedBook.availableCopies < 1) return;
@@ -2127,7 +2056,10 @@ export default function App() {
 
   const searchBookMatches = useMemo(() => {
     const q = homeQuery.trim().toLowerCase(); if (!q) return [];
-    return books.filter((b) => (b.title || "").toLowerCase().includes(q) || (b.author || "").toLowerCase().includes(q) || normCode(b.code).includes(normCode(q))).slice(0, 5);
+    return books
+      .filter((b) => (b.title || "").toLowerCase().includes(q) || (b.author || "").toLowerCase().includes(q) || normCode(b.code).includes(normCode(q)))
+      .sort((a, b) => compareBookCodes(a.code, b.code))
+      .slice(0, 12);
   }, [homeQuery, books]);
 
   const filteredStudents = useMemo(() => {
@@ -2139,8 +2071,11 @@ export default function App() {
   }, [students, selectedClass, homeQuery]);
 
   const issueBookMatches = useMemo(() => {
-    const q = bookQuery.trim().toLowerCase(); if (!q) return books.slice(0, 6);
-    return books.filter((b) => b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q) || normCode(b.code).includes(normCode(q))).slice(0, 6);
+    const q = bookQuery.trim().toLowerCase();
+    const list = !q
+      ? [...books]
+      : books.filter((b) => (b.title || "").toLowerCase().includes(q) || (b.author || "").toLowerCase().includes(q) || normCode(b.code).includes(normCode(q)));
+    return list.sort((a, b) => compareBookCodes(a.code, b.code)).slice(0, 12);
   }, [bookQuery, books]);
 
   const issueStudentMatches = useMemo(() => {
@@ -2156,8 +2091,11 @@ export default function App() {
   }, [returnQuery, activeTx, books, students]);
 
   const catalogMatches = useMemo(() => {
-    const q = catalogQuery.trim().toLowerCase(); if (!q) return books;
-    return books.filter((b) => b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q) || normCode(b.code).includes(normCode(q)));
+    const q = catalogQuery.trim().toLowerCase();
+    const list = !q
+      ? [...books]
+      : books.filter((b) => (b.title || "").toLowerCase().includes(q) || (b.author || "").toLowerCase().includes(q) || normCode(b.code).includes(normCode(q)));
+    return list.sort((a, b) => compareBookCodes(a.code, b.code));
   }, [catalogQuery, books]);
 
   const catalogGrouped = useMemo(() => {
@@ -2165,6 +2103,9 @@ export default function App() {
     catalogMatches.forEach((b) => {
       const cat = b.category && b.category.trim() ? b.category : UNCATEGORIZED;
       (groups[cat] = groups[cat] || []).push(b);
+    });
+    Object.keys(groups).forEach((c) => {
+      groups[c].sort((a, b) => compareBookCodes(a.code, b.code));
     });
     const ordered = [];
     categories.forEach((c) => { if (groups[c]) { ordered.push([c, groups[c]]); delete groups[c]; } });
@@ -2732,11 +2673,10 @@ export default function App() {
         @media (min-width:1440px) { .student-list { grid-template-columns:repeat(auto-fill,minmax(360px,1fr)); } }
 
         @media print {
-  .no-print, .sidebar, .top-fixed, .bottom-bar, .modal-head,
-  .student-list, .class-row, .book-hint, .search-results, .empty {
+  /* UI എലമെന്റുകൾ മറയ്ക്കൽ */
+  .no-print, .sidebar, .top-fixed, .bottom-bar, .modal-head {
     display: none !important;
   }
-  .print-area .empty { display: block !important; }
   .modal-backdrop {
     position: static !important; display: block !important; background: transparent !important;
     padding: 0 !important; margin: 0 !important; animation: none !important; inset: auto !important;
@@ -2798,39 +2738,8 @@ export default function App() {
     white-space: nowrap !important;
   }
 
-  .print-area.catalog-list-print {
-    display: block !important;
-    width: 100% !important;
-  }
-  .catalog-list-print .cl-doc-head { text-align: center; margin-bottom: 4mm; }
-  .catalog-list-print .cl-doc-head h1 {
-    font-size: 14pt !important; margin: 0 0 1mm 0 !important; color: #000 !important;
-  }
-  .catalog-list-print .cl-doc-head .sub { font-size: 9pt !important; color: #333 !important; }
-  .catalog-list-print .cl-section { page-break-inside: avoid; margin-bottom: 5mm; }
-  .catalog-list-print .cl-section-title {
-    font-size: 11pt !important; font-weight: 700 !important;
-    margin: 0 0 2mm 0 !important; padding-bottom: 1mm !important;
-    border-bottom: 0.6pt solid #000 !important; color: #000 !important;
-  }
-  .catalog-list-print table {
-    width: 100% !important; border-collapse: collapse !important;
-    font-size: 9pt !important; color: #000 !important;
-  }
-  .catalog-list-print th, .catalog-list-print td {
-    border: 0.4pt solid #444 !important; padding: 1.5mm 2mm !important;
-    text-align: left !important; vertical-align: top !important;
-  }
-  .catalog-list-print th { background: #eee !important; font-weight: 700 !important; }
-  .catalog-list-print td.num, .catalog-list-print th.num {
-    width: 10mm !important; text-align: center !important;
-  }
-  .catalog-list-print td.code, .catalog-list-print th.code {
-    width: 22mm !important; font-family: ui-monospace, monospace !important;
-  }
-  .catalog-list-print tr { page-break-inside: avoid; }
-
-  .print-area:not(.books-print):not(.catalog-list-print) { 
+  /* Student ID cards: 4 columns */
+  .print-area:not(.books-print) { 
     display: grid !important;
     grid-template-columns: repeat(4, 1fr) !important;
     gap: 2mm !important;
@@ -2869,17 +2778,6 @@ export default function App() {
     width: 100% !important; 
     max-width: 110px !important; 
     height: auto !important; 
-  }
-
-  body * { visibility: hidden !important; }
-  .modal-backdrop, .modal-panel, .modal-body { visibility: visible !important; }
-  .modal-backdrop *, .modal-panel *, .modal-body * { visibility: hidden !important; }
-  .print-area, .print-area * { visibility: visible !important; }
-  .print-area {
-    position: absolute !important;
-    left: 0 !important;
-    top: 0 !important;
-    width: 100% !important;
   }
 }
         /* ---- Dark mode ---- */
@@ -2984,9 +2882,6 @@ export default function App() {
                 <Award size={18} /> Certificate
               </button>
               <button onClick={() => setSheet("printCards")}><Printer size={18} /> Print QR Labels</button>
-              <button type="button" onClick={() => { setPrintListCategory("ALL"); setSheet("printBookList"); }}>
-                <Printer size={18} /> Print Book List
-              </button>
               <button onClick={() => { setSettingsDraft(appSettings); setSettingsSavedMsg(""); setSettingsTab("library"); setSheet("settings"); }}>
                 <Settings size={18} /> Settings
               </button>
@@ -3143,9 +3038,6 @@ export default function App() {
                   <Award size={18} /> Monthly Certificate
                 </button>
                 <button className="menu-row" onClick={() => setSheet("printCards")}><Printer size={18} /> Print QR Labels</button>
-                <button type="button" className="menu-row" onClick={() => { setPrintListCategory("ALL"); setSheet("printBookList"); }}>
-                  <Printer size={18} /> Print Book List
-                </button>
                 <button className="menu-row" onClick={() => { setSettingsDraft(appSettings); setSettingsSavedMsg(""); setSettingsTab("library"); setSheet("settings"); }}>
                   <Settings size={18} /> Settings
                 </button>
@@ -3309,23 +3201,6 @@ export default function App() {
                     {classes.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 )}
-                {printMode === "books" && (() => {
-                  const countBy = {};
-                  books.forEach((b) => { const k = (b.category || "").trim() || "__NONE__"; countBy[k] = (countBy[k] || 0) + 1; });
-                  const names = [...categories];
-                  Object.keys(countBy).forEach((k) => { if (k !== "__NONE__" && !names.some((n) => n.toLowerCase() === k.toLowerCase())) names.push(k); });
-                  names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
-                  return (
-                    <select value={printBookCategory} onChange={(e) => setPrintBookCategory(e.target.value)} style={{ marginBottom: ".7rem" }}>
-                      <option value="ALL">All categories ({books.length})</option>
-                      {names.map((c) => {
-                        const label = (categoryMeta[c] && categoryMeta[c].label) ? `${c} \u00b7 ${categoryMeta[c].label}` : c;
-                        return <option key={c} value={c}>{label} ({countBy[c] || 0})</option>;
-                      })}
-                      {countBy.__NONE__ > 0 && <option value="__NONE__">No category ({countBy.__NONE__})</option>}
-                    </select>
-                  );
-                })()}
                 <p style={{ fontSize: ".78rem", color: "var(--text-soft)", marginBottom: ".8rem" }}>
                   Each QR code encodes the {printMode === "students" ? "student's roll number" : "book's code (prefixed with BOOK:)"} — scanning it in the app finds that {printMode === "students" ? "student" : "book"} automatically.
                   Tap Print, then choose "Save as PDF" to print or share.
@@ -3341,13 +3216,13 @@ export default function App() {
                         <QRCodeCanvas value={s.roll} />
                       </div>
                     ))
-                  : books
-                      .filter((b) => {
-                        if (printBookCategory === "ALL") return true;
-                        const c = (b.category || "").trim();
-                        return printBookCategory === "__NONE__" ? !c : c.toLowerCase() === printBookCategory.toLowerCase();
+                  : [...books]
+                      .sort((a, b) => {
+                        const ca = (a.category || "").trim();
+                        const cb = (b.category || "").trim();
+                        if (ca !== cb) return ca.localeCompare(cb, undefined, { sensitivity: "base" });
+                        return compareBookCodes(a.code, b.code);
                       })
-                      .sort((a, b) => (a.code || "").localeCompare(b.code || "", undefined, { numeric: true, sensitivity: "base" }))
                       .map((b) => (
                         <div className="id-card book-label-card" key={b.id}>
                           <div className="book-label-code">{b.code}</div>
@@ -3358,87 +3233,6 @@ export default function App() {
             </Modal>
           )}
 
-
-
-          {sheet === "printBookList" && (() => {
-            const listBooks = (printListCategory === "ALL"
-              ? [...books]
-              : books.filter((b) => (b.category || "") === printListCategory)
-            ).sort((a, b) => {
-              const ca = (a.category || "").localeCompare(b.category || "", undefined, { sensitivity: "base" });
-              if (ca !== 0) return ca;
-              return String(a.code || "").localeCompare(String(b.code || ""), undefined, { numeric: true, sensitivity: "base" });
-            });
-            const groups = [];
-            let current = null;
-            for (const b of listBooks) {
-              const cat = b.category || UNCATEGORIZED;
-              if (!current || current.cat !== cat) {
-                current = { cat, items: [] };
-                groups.push(current);
-              }
-              current.items.push(b);
-            }
-            return (
-              <Modal title="Print Book List (A4)" onClose={() => setSheet(null)} wide>
-                <div className="no-print">
-                  <div className="field">
-                    <label>Category / section</label>
-                    <select value={printListCategory} onChange={(e) => setPrintListCategory(e.target.value)}>
-                      <option value="ALL">All categories ({books.length})</option>
-                      {categories.map((c) => {
-                        const n = books.filter((b) => (b.category || "") === c).length;
-                        return <option key={c} value={c}>{c} ({n})</option>;
-                      })}
-                    </select>
-                  </div>
-                  <p style={{ fontSize: ".78rem", color: "var(--text-soft)", marginBottom: ".8rem" }}>
-                    # · Code · Book name · Author — A4. Section then code order.
-                  </p>
-                  <button className="btn full" type="button" onClick={() => { setTimeout(() => window.print(), 400); }}>
-                    <Printer size={16} /> Print / Save as PDF
-                  </button>
-                </div>
-                <div className="print-area catalog-list-print" style={{ marginTop: ".9rem" }}>
-                  <div className="cl-doc-head">
-                    <h1>{appSettings.libraryName || "NMMI ISLAMIC LIBRARY"}</h1>
-                    <div className="sub">
-                      Book Catalogue{printListCategory !== "ALL" ? ` · ${printListCategory}` : ""} · {listBooks.length} books
-                    </div>
-                  </div>
-                  {groups.length === 0 ? (
-                    <div className="empty">No books in this selection.</div>
-                  ) : (
-                    groups.map((g) => (
-                      <div key={g.cat} className="cl-section">
-                        <div className="cl-section-title">{g.cat} ({g.items.length})</div>
-                        <table>
-                          <thead>
-                            <tr>
-                              <th className="num">#</th>
-                              <th className="code">Code</th>
-                              <th>Book name</th>
-                              <th>Author</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {g.items.map((b, i) => (
-                              <tr key={b.id}>
-                                <td className="num">{i + 1}</td>
-                                <td className="code">{b.code || "—"}</td>
-                                <td>{b.title || "—"}</td>
-                                <td>{b.author || "—"}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </Modal>
-            );
-          })()}
 
 {sheet === "issue" && (
             <Modal title="Issue Book" onClose={() => setSheet(null)}>
@@ -3644,44 +3438,16 @@ export default function App() {
 
           {sheet === "bookCategories" && (
             <Modal title="Book Categories" onClose={() => setSheet(null)} wide>
-              <p style={{ fontSize: ".8rem", color: "var(--text-soft)", margin: "0 0 .85rem", lineHeight: 1.45 }}>
-                Short <b>code</b> (LN, HP…) stays for QR &amp; staff. Add a <b>full section name</b> so the student sidebar shows e.g. <b>LN · നോവൽ</b>.
-              </p>
               <form onSubmit={addCategory} style={{ display: "flex", gap: ".5rem", alignItems: "flex-end", marginBottom: "1rem" }}>
-                <div style={{ flex: 1 }}><label>New category code</label><input type="text" value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} placeholder="e.g. LN" /></div>
+                <div style={{ flex: 1 }}><label>New category name</label><input type="text" value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} placeholder="e.g. Fiqh" /></div>
                 <button type="submit" className="btn"><Plus size={16} /> Add</button>
               </form>
-              {(() => {
-                const missing = missingCategoriesFromBooks();
-                if (missing.length === 0) return null;
-                return (
-                  <div style={{ margin: "0 0 1rem", padding: ".65rem .75rem", borderRadius: 8, background: "#FFF6DD", fontSize: ".82rem", lineHeight: 1.45 }}>
-                    <b>{missing.length} categories</b> are used by your books but missing from this list
-                    ({missing.slice(0, 8).join(", ")}{missing.length > 8 ? "\u2026" : ""}).
-                    <button type="button" className="btn full" style={{ marginTop: ".5rem" }} onClick={restoreCategoriesFromBooks}>
-                      Restore {missing.length} categories
-                    </button>
-                  </div>
-                );
-              })()}
               <div className="row-list">
                 {categories.map((c) => {
                   const count = books.filter((b) => b.category === c).length;
-                  const meta = categoryMeta[c] || {};
                   return editingCategoryOld === c ? (
                     <form key={c} onSubmit={saveEditCategory} className="row-card" style={{ flexDirection: "column", alignItems: "stretch", gap: ".5rem" }}>
-                      <div>
-                        <label style={{ fontSize: ".72rem" }}>Code</label>
-                        <input type="text" value={editCategoryName} onChange={(e) => setEditCategoryName(e.target.value)} required />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: ".72rem" }}>Section name (shown in student catalog)</label>
-                        <input type="text" value={editCategoryLabel} onChange={(e) => setEditCategoryLabel(e.target.value)} placeholder="e.g. നോവൽ / Novels" />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: ".72rem" }}>Keywords (search, optional)</label>
-                        <input type="text" value={editCategoryKeywords} onChange={(e) => setEditCategoryKeywords(e.target.value)} placeholder="novel, fiction, നോവൽ" />
-                      </div>
+                      <input type="text" value={editCategoryName} onChange={(e) => setEditCategoryName(e.target.value)} required />
                       <div style={{ display: "flex", gap: ".5rem" }}>
                         <button type="submit" className="btn" style={{ flex: 1, justifyContent: "center" }}><Check size={14} /> Save</button>
                         <button type="button" className="btn secondary" style={{ flex: 1, justifyContent: "center" }} onClick={cancelEditCategory}><X size={14} /> Cancel</button>
@@ -3689,12 +3455,9 @@ export default function App() {
                     </form>
                   ) : (
                     <div key={c} className="row-card">
-                      <div style={{ minWidth: 0 }}>
-                        <div className="title">{c}{meta.label ? ` · ${meta.label}` : ""}</div>
-                        <div className="meta">{count} book{count === 1 ? "" : "s"}{meta.keywords ? ` · ${meta.keywords}` : ""}</div>
-                      </div>
-                      <div style={{ display: "flex", gap: ".4rem", flexShrink: 0 }}>
-                        <button className="btn secondary" onClick={() => startEditCategory(c)} aria-label="Edit category"><Pencil size={13} /></button>
+                      <div><div className="title">{c}</div><div className="meta">{count} book{count === 1 ? "" : "s"}</div></div>
+                      <div style={{ display: "flex", gap: ".4rem" }}>
+                        <button className="btn secondary" onClick={() => startEditCategory(c)} aria-label="Rename category"><Pencil size={13} /></button>
                         <button className="btn secondary" onClick={() => deleteCategory(c)} aria-label="Remove category"><Trash2 size={13} /></button>
                       </div>
                     </div>
@@ -3706,11 +3469,6 @@ export default function App() {
 
           {sheet === "catalog" && (
             <Modal title="Book Catalog" onClose={() => setSheet(null)} wide>
-              <div className="no-print" style={{ marginBottom: ".7rem" }}>
-                <button type="button" className="btn secondary full" onClick={() => { setPrintListCategory("ALL"); setSheet("printBookList"); }}>
-                  <Printer size={16} /> Print Book List (A4)
-                </button>
-              </div>
               <div className="field"><input type="search" value={catalogQuery} onChange={(e) => setCatalogQuery(e.target.value)} placeholder="Search books..." /></div>
               <div style={{ maxHeight: 400, overflowY: "auto", marginBottom: "1rem" }}>
                 {catalogGrouped.length === 0 ? (
@@ -3734,9 +3492,9 @@ export default function App() {
                                 </select>
                                 <input type="number" min="1" value={editBookForm.copies} onChange={(e) => setEditBookForm({ ...editBookForm, copies: e.target.value })} />
                               </div>
+                              <input type="text" value={editBookForm.code} onChange={(e) => setEditBookForm({ ...editBookForm, code: e.target.value })} placeholder="Code (e.g. LN200)" required />
                               <input type="text" value={editBookForm.coverUrl} onChange={(e) => setEditBookForm({ ...editBookForm, coverUrl: e.target.value })} placeholder="Cover Image URL (https://...)" />
                               <textarea value={editBookForm.description} onChange={(e) => setEditBookForm({ ...editBookForm, description: e.target.value })} placeholder="Short description" rows={2} style={{ resize: "vertical" }} />
-                              <div className="meta" style={{ fontSize: ".72rem" }}>Code: {b.code} (fixed)</div>
                               <div style={{ display: "flex", gap: ".5rem" }}>
                                 <button type="submit" className="btn" style={{ flex: 1, justifyContent: "center" }}><Check size={14} /> Save</button>
                                 <button type="button" className="btn secondary" style={{ flex: 1, justifyContent: "center" }} onClick={cancelEditBook}><X size={14} /> Cancel</button>
@@ -3758,66 +3516,121 @@ export default function App() {
                   ))
                 )}
               </div>
-              <h2 style={{ fontFamily: "'Playfair Display', 'Noto Serif Malayalam', serif", fontSize: "1rem", color: "var(--navy)" }}>Add New Book</h2>
-              <form onSubmit={addBook}>
-                <div className="field"><label>Title</label><input type="text" value={bookForm.title} onChange={(e) => setBookForm({ ...bookForm, title: e.target.value })} required /></div>
-                <div className="field"><label>Author</label><input type="text" value={bookForm.author} onChange={(e) => setBookForm({ ...bookForm, author: e.target.value })} /></div>
-                <div className="field">
-                  <label>Category</label>
-                  <select value={bookForm.category} onChange={(e) => setBookForm({ ...bookForm, category: e.target.value })}>
-                    <option value="">Uncategorized</option>
-                    {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-                  </select>
+              <div style={{ borderTop: "1px solid #EEE", marginTop: ".4rem", paddingTop: ".9rem" }}>
+                <h2 style={{ fontFamily: "'Playfair Display', 'Noto Serif Malayalam', serif", fontSize: "1rem", color: "var(--navy)", marginBottom: ".55rem" }}>Add books</h2>
+                <div style={{ display: "flex", gap: ".4rem", marginBottom: ".75rem" }}>
+                  <button
+                    type="button"
+                    className={`btn ${bookAddTab === "one" ? "" : "secondary"}`}
+                    style={{ flex: 1, justifyContent: "center", padding: ".45rem .6rem" }}
+                    onClick={() => { setBookAddTab("one"); setAddBookMsg(""); }}
+                  >
+                    One book
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn ${bookAddTab === "bulk" ? "" : "secondary"}`}
+                    style={{ flex: 1, justifyContent: "center", padding: ".45rem .6rem" }}
+                    onClick={() => { setBookAddTab("bulk"); setAddBookMsg(""); }}
+                  >
+                    Bulk add
+                  </button>
                 </div>
-                <div className="form-grid">
-                  <div><label>Code</label><input type="text" value={bookForm.code} onChange={(e) => setBookForm({ ...bookForm, code: e.target.value })} required /></div>
-                  <div><label>Copies</label><input type="number" min="1" value={bookForm.copies} onChange={(e) => setBookForm({ ...bookForm, copies: e.target.value })} /></div>
-                </div>
-                <div className="field"><label>Cover Image URL (optional)</label><input type="text" value={bookForm.coverUrl} onChange={(e) => setBookForm({ ...bookForm, coverUrl: e.target.value })} placeholder="https://..." /></div>
-                <div className="field"><label>Description (optional)</label><textarea value={bookForm.description} onChange={(e) => setBookForm({ ...bookForm, description: e.target.value })} rows={2} style={{ resize: "vertical" }} placeholder="Short book description" /></div>
-                {bookMsg && (
-                  <div style={{ margin: ".2rem 0 .6rem", padding: ".55rem .7rem", borderRadius: 8, fontSize: ".82rem", fontWeight: 600,
-                    background: bookMsg.type === "ok" ? "#E8F5E1" : "#FDECEC", color: bookMsg.type === "ok" ? "#2F6B16" : "#B3261E" }}>
-                    {bookMsg.text}
+
+                {addBookMsg && (
+                  <div style={{
+                    marginBottom: ".7rem", padding: ".55rem .7rem", borderRadius: 8, fontSize: ".82rem", fontWeight: 600,
+                    background: addBookMsg.startsWith("Added") ? "#E8F6EE" : "#FCEDEA",
+                    color: addBookMsg.startsWith("Added") ? "#1F7A52" : "var(--danger, #8B2E3C)",
+                  }}>
+                    {addBookMsg}
                   </div>
                 )}
-                <button type="submit" className="btn full" disabled={bookBusy}><Plus size={16} /> {bookBusy ? "Adding\u2026" : "Add Book"}</button>
-              </form>
-              <div style={{ borderTop: "1px solid #EEE", marginTop: "1.1rem", paddingTop: ".9rem" }}>
-                <h2 style={{ fontFamily: "'Playfair Display', 'Noto Serif Malayalam', serif", fontSize: ".98rem", color: "var(--navy)", marginBottom: ".5rem" }}>Add many at once</h2>
-                <p style={{ fontSize: ".78rem", color: "var(--text-soft)", marginBottom: ".6rem" }}>
-                  Paste straight from Excel / Google Sheets (columns: Code, Title, Author, Copies, Category) or type comma-separated lines. Category is picked from the code prefix if left empty. Codes already in the catalog are skipped, never overwritten. Up to thousands of books can be pasted at once.
-                </p>
-                <form onSubmit={addBooksBulk}>
-                  <div className="field">
-                    <label>Category for this batch</label>
-                    <select value={bulkBookCategory} onChange={(e) => setBulkBookCategory(e.target.value)}>
-                      <option value="">Uncategorized</option>
-                      {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label>Books — one per line</label>
-                    <textarea rows={6} value={bulkBooksText} onChange={(e) => setBulkBooksText(e.target.value)} placeholder={"SH21, ദേശഭക്തി, എ ബി സി, 2\nHW50, ഒരു കഥ, എക്സ് വൈ ഇസഡ്"} style={{ resize: "vertical" }} />
-                  </div>
-                  {bulkProgress && <div style={{ fontSize: ".82rem", fontWeight: 600, color: "var(--navy)", marginBottom: ".5rem" }}>{bulkProgress}</div>}
-                  {bulkResult && (
-                    <div style={{ margin: ".2rem 0 .6rem", padding: ".6rem .7rem", borderRadius: 8, fontSize: ".82rem",
-                      background: bulkResult.failure ? "#FDECEC" : "#E8F5E1", color: bulkResult.failure ? "#B3261E" : "#2F6B16" }}>
-                      <div style={{ fontWeight: 700 }}>
-                        {bulkResult.failure ? "\u2717 Stopped: " + bulkResult.failure : "\u2713 Done"}
+
+                {bookAddTab === "one" ? (
+                  <form onSubmit={addBook}>
+                    <p style={{ fontSize: ".76rem", color: "var(--text-soft)", margin: "0 0 .55rem", lineHeight: 1.45 }}>
+                      Code first (e.g. SH21, LN200) — one code = one book. Category stays selected so you can add the next book quickly.
+                    </p>
+                    <div className="form-grid">
+                      <div>
+                        <label>Code *</label>
+                        <input
+                          ref={bookCodeRef}
+                          type="text"
+                          value={bookForm.code}
+                          onChange={(e) => {
+                            const code = e.target.value;
+                            const inferred = inferCategoryFromCode(stripSpaces(code));
+                            setBookForm({
+                              ...bookForm,
+                              code,
+                              category: bookForm.category || inferred || bookForm.category,
+                            });
+                          }}
+                          placeholder="e.g. SH21"
+                          required
+                          autoComplete="off"
+                        />
                       </div>
-                      <div>Added {bulkResult.added} of {bulkResult.total} new books{bulkResult.skipped.length ? `, skipped ${bulkResult.skipped.length}` : ""}.</div>
-                      {bulkResult.skipped.length > 0 && (
-                        <div style={{ marginTop: ".3rem", color: "var(--text)", maxHeight: 120, overflowY: "auto" }}>
-                          {bulkResult.skipped.slice(0, 50).map((k, i) => <div key={i}>Line {k.n}: {k.text} {"\u2014"} {k.reason}</div>)}
-                          {bulkResult.skipped.length > 50 && <div>{"\u2026"}and {bulkResult.skipped.length - 50} more</div>}
-                        </div>
-                      )}
+                      <div>
+                        <label>Category</label>
+                        <select
+                          value={bookForm.category}
+                          onChange={(e) => {
+                            const cat = e.target.value;
+                            const next = !bookForm.code.trim() ? suggestNextCode(cat) : bookForm.code;
+                            setBookForm({ ...bookForm, category: cat, code: next || bookForm.code });
+                          }}
+                        >
+                          <option value="">Uncategorized</option>
+                          {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+                        </select>
+                      </div>
                     </div>
-                  )}
-                  <button type="submit" className="btn full secondary" disabled={bulkBusy}><Plus size={16} /> {bulkBusy ? "Adding\u2026" : "Add All Books"}</button>
-                </form>
+                    <div className="field"><label>Title *</label><input type="text" value={bookForm.title} onChange={(e) => setBookForm({ ...bookForm, title: e.target.value })} required placeholder="Book title" /></div>
+                    <div className="field"><label>Author</label><input type="text" value={bookForm.author} onChange={(e) => setBookForm({ ...bookForm, author: e.target.value })} placeholder="Author name" /></div>
+                    <div className="form-grid">
+                      <div><label>Copies</label><input type="number" min="1" value={bookForm.copies} onChange={(e) => setBookForm({ ...bookForm, copies: e.target.value })} /></div>
+                      <div><label>Cover URL</label><input type="text" value={bookForm.coverUrl} onChange={(e) => setBookForm({ ...bookForm, coverUrl: e.target.value })} placeholder="https://..." /></div>
+                    </div>
+                    <div className="field"><label>Description</label><textarea value={bookForm.description} onChange={(e) => setBookForm({ ...bookForm, description: e.target.value })} rows={2} style={{ resize: "vertical" }} placeholder="Optional short description" /></div>
+                    <button type="submit" className="btn full"><Plus size={16} /> Add book &amp; next</button>
+                  </form>
+                ) : (
+                  <form onSubmit={addBooksBulk}>
+                    <p style={{ fontSize: ".76rem", color: "var(--text-soft)", margin: "0 0 .55rem", lineHeight: 1.45 }}>
+                      One book per line: <b>Code, Title, Author, Copies</b>. Optional 5th column = category for that line. Same code overwrites.
+                    </p>
+                    <div className="field">
+                      <label>Category for this batch</label>
+                      <select value={bulkBookCategory} onChange={(e) => setBulkBookCategory(e.target.value)}>
+                        <option value="">Uncategorized</option>
+                        {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label>
+                        Books — one per line
+                        {bulkBooksText.trim() ? (
+                          <span style={{ fontWeight: 600, color: "var(--navy)", marginLeft: 6 }}>
+                            ({bulkBooksText.split("\n").map((l) => l.trim()).filter(Boolean).length} lines)
+                          </span>
+                        ) : null}
+                      </label>
+                      <textarea
+                        rows={7}
+                        value={bulkBooksText}
+                        onChange={(e) => setBulkBooksText(e.target.value)}
+                        placeholder={"SH21, ദേശഭക്തി, എ ബി സി, 1\nSH22, മറ്റൊരു പുസ്തകം, രചയിതാവ്, 1"}
+                        style={{ resize: "vertical", fontFamily: "inherit" }}
+                      />
+                    </div>
+                    <button type="submit" className="btn full" disabled={bulkBusy}>
+                      <Plus size={16} /> {bulkBusy ? "Adding…" : "Add all books"}
+                    </button>
+                  </form>
+                )}
               </div>
             </Modal>
           )}
