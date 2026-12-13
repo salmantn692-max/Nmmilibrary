@@ -2,7 +2,7 @@
   "name": "NMMI Islamic Library",
   "short_name": "NMMI Library",
   "description": "Nandiyil Muhammed Musliyar Memorial Islamic Library App",
-  "start_url": "/",
+  "start_url": "/catalog",
   "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",
