@@ -1,9 +1,10 @@
 {
   "name": "NMMI Islamic Library",
   "short_name": "NMMI Library",
-  "description": "Nandiyil Muhammed Musliyar Memorial Islamic Library App",
+  "description": "Nandiyil Muhammed Musliyar Memorial Islamic Library - student book catalogue",
+  "id": "/catalog",
   "start_url": "/catalog",
-  "scope": "/",
+  "scope": "/catalog",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#1B4D3E",
